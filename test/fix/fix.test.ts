@@ -335,7 +335,8 @@ describe('writing', () => {
     const icacls = (...args: string[]) =>
       execFileSync('icacls', [user, ...args], { encoding: 'utf8' });
     const inherited = icacls();
-    icacls('/inheritance:r', '/grant:r', `${userInfo().username}:F`);
+    // Guests (S-1-5-32-546) get read access, which no file has by default.
+    icacls('/inheritance:r', '/grant:r', `${userInfo().username}:F`, '*S-1-5-32-546:R');
     const restricted = icacls();
     expect(restricted).not.toBe(inherited);
     await applyFix(await plan([user, 'Bash(git status)', 'remove']), { backupDir });
