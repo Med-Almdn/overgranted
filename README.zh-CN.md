@@ -1,14 +1,28 @@
-# overgranted
+<p align="center"><img src="docs/logo.svg" width="264" alt="一把钥匙，两个绿色的齿，三个多余的橙色齿"></p>
 
-[English](README.md) | **简体中文** | [Français](README.fr.md)
+<h1 align="center">overgranted</h1>
 
-看清 Claude Code 在你的电脑上能做什么、实际做过什么，以及哪些权限该收紧。
+<p align="center">看清 Claude Code 在你的电脑上能做什么、实际做过什么，以及哪些权限该收紧。</p>
 
-![终端报告：等级 F，28 分（满分 100）。它指出一条允许执行任意 Bash 命令的规则、一条保存了密钥的规则，以及一条从未使用、却能删除 GitHub 仓库的规则。](docs/demo.svg)
+<p align="center"><b>离线运行 · 无运行时依赖 · 你不选择，就不会修改任何内容</b></p>
 
-*真实输出，数据为虚构，有删减。*
+<p align="center"><a href="#生成第一份报告">开始使用</a> · <a href="#报告包含什么">报告内容</a> · <a href="#如何评分">评分</a> · <a href="#fix-和-undo-如何保证安全">修复与撤销</a> · <a href="#局限">局限</a></p>
+
+<p align="center"><a href="README.md">English</a> | <b>简体中文</b> | <a href="README.fr.md">Français</a></p>
+
+<p align="center"><img src="docs/demo.svg" width="744" alt="终端报告：等级 F，28 分（满分 100）。它指出一条允许执行任意 Bash 命令的规则、一条保存了密钥的规则，以及一条从未使用、却能删除 GitHub 仓库的规则。"></p>
+
+<p align="center"><i>真实输出，数据为虚构。</i></p>
 
 > 工具本身的界面和报告目前只有英文。本文译自[英文版 README](README.md)，如有出入，以英文版为准。
+
+## 为什么需要它
+
+点“始终允许”很方便，而每点一次，Claude Code 都可能保存一条规则。几个月下来，规则越积越多，也很容易忘记自己允许过什么。其中一些会允许 Claude 删除文件、向任意网站发送数据，或运行任何命令。
+
+overgranted 会对比你**允许了什么**和 Claude **实际用了什么**，并指出哪些权限可以收回。
+
+标志中，绿色的齿代表 Claude 用到的权限，橙色的齿代表多余的权限。
 
 ## 生成第一份报告
 

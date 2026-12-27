@@ -1,12 +1,26 @@
-# overgranted
+<p align="center"><img src="docs/logo.svg" width="264" alt="A key with two green teeth and three extra orange ones"></p>
 
-**English** | [简体中文](README.zh-CN.md) | [Français](README.fr.md)
+<h1 align="center">overgranted</h1>
 
-See what Claude Code can do on your computer, what it actually did, and what to lock down.
+<p align="center">See what Claude Code can do on your computer, what it actually did, and what to lock down.</p>
 
-![A terminal report with grade F, 28 out of 100. It flags a rule that allows any Bash command, a key saved inside a rule, and an unused rule that can delete GitHub repositories.](docs/demo.svg)
+<p align="center"><b>Works offline · No runtime dependencies · Changes nothing until you choose</b></p>
 
-*Real output on made-up data, shortened.*
+<p align="center"><a href="#get-your-first-report">Get started</a> · <a href="#what-the-report-shows">What it shows</a> · <a href="#how-the-grade-works">The grade</a> · <a href="#how-fix-and-undo-keep-you-safe">Fix and undo</a> · <a href="#limits">Limits</a></p>
+
+<p align="center"><b>English</b> | <a href="README.zh-CN.md">简体中文</a> | <a href="README.fr.md">Français</a></p>
+
+<p align="center"><img src="docs/demo.svg" width="744" alt="A terminal report with grade F, 28 out of 100. It flags a rule that allows any Bash command, a key saved inside a rule, and an unused rule that can delete GitHub repositories."></p>
+
+<p align="center"><i>Real output on made-up data.</i></p>
+
+## Why
+
+Clicking "always allow" is quick, and Claude Code can save a rule each time. Over the months these rules pile up, and it is easy to forget what you allowed. Some let Claude delete files, send data to any website or run any command.
+
+overgranted compares what you **allowed** with what Claude **really used**, and points out the access you can take back.
+
+In the logo, the green teeth are the access Claude uses. The orange ones are the extra.
 
 ## Get your first report
 

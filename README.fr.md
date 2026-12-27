@@ -1,14 +1,28 @@
-# overgranted
+<p align="center"><img src="docs/logo.svg" width="264" alt="Une clé avec deux dents vertes et trois dents orange en trop"></p>
 
-[English](README.md) | [简体中文](README.zh-CN.md) | **Français**
+<h1 align="center">overgranted</h1>
 
-Voyez ce que Claude Code peut faire sur votre ordinateur, ce qu'il a vraiment fait, et ce qu'il faut verrouiller.
+<p align="center">Voyez ce que Claude Code peut faire sur votre ordinateur, ce qu'il a vraiment fait, et ce qu'il faut verrouiller.</p>
 
-![Un rapport dans le terminal avec la note F, 28 sur 100. Il signale une règle qui autorise n'importe quelle commande Bash, une clé enregistrée dans une règle, et une règle inutilisée qui peut supprimer des dépôts GitHub.](docs/demo.svg)
+<p align="center"><b>Fonctionne hors ligne · Aucune dépendance à l'exécution · Ne modifie rien sans votre choix</b></p>
 
-*Vrai résultat sur des données inventées, raccourci.*
+<p align="center"><a href="#obtenir-votre-premier-rapport">Commencer</a> · <a href="#ce-que-montre-le-rapport">Le rapport</a> · <a href="#comment-la-note-est-calculée">La note</a> · <a href="#comment-fix-et-undo-vous-protègent">Corriger et annuler</a> · <a href="#limites">Limites</a></p>
+
+<p align="center"><a href="README.md">English</a> | <a href="README.zh-CN.md">简体中文</a> | <b>Français</b></p>
+
+<p align="center"><img src="docs/demo.svg" width="744" alt="Un rapport dans le terminal avec la note F, 28 sur 100. Il signale une règle qui autorise n'importe quelle commande Bash, une clé enregistrée dans une règle, et une règle inutilisée qui peut supprimer des dépôts GitHub."></p>
+
+<p align="center"><i>Vrai résultat sur des données inventées.</i></p>
 
 > L'outil et ses rapports sont en anglais pour l'instant. Ce texte est une traduction du [README anglais](README.md), qui fait foi en cas de différence.
+
+## Pourquoi
+
+Cliquer sur « toujours autoriser » est rapide, et Claude Code peut enregistrer une règle à chaque fois. Au fil des mois, ces règles s'accumulent, et on oublie facilement ce qu'on a autorisé. Certaines permettent à Claude de supprimer des fichiers, d'envoyer des données à n'importe quel site ou de lancer n'importe quelle commande.
+
+overgranted compare ce que vous avez **autorisé** à ce que Claude a **vraiment utilisé**, et signale les accès que vous pouvez retirer.
+
+Dans le logo, les dents vertes sont les accès que Claude utilise. Les dents orange sont ceux en trop.
 
 ## Obtenir votre premier rapport
 
