@@ -1,0 +1,42 @@
+{
+  "name": "overgranted",
+  "version": "0.1.0",
+  "description": "See what your AI agent can do, what it actually did, and what to lock down.",
+  "type": "module",
+  "bin": {
+    "overgranted": "dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Med-Almdn/overgranted.git"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "lint": "biome check src test"
+  },
+  "keywords": [
+    "claude-code",
+    "ai-agents",
+    "permissions",
+    "security",
+    "mcp",
+    "cli"
+  ],
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.12",
+    "@types/node": "^26.6.12",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
+  }
+}
