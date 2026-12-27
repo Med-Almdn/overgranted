@@ -10,7 +10,8 @@ export interface JsonReport {
   tool: 'overgranted';
   grade: Grade;
   /** 0 to 100. */
-  score: number;
+  /** Null, with grade "?", when a settings file could not be read. */
+  score: number | null;
   defaultMode: string | null;
   history: {
     /** False when no past tool calls were found. Nothing is then called unused. */
@@ -45,6 +46,8 @@ export interface JsonReport {
     /** Where sensitive files were read, most recent first. Empty for other problems. */
     places: { project: string; count: number; from: string | null; to: string | null }[];
     suggestion: 'remove' | 'ask' | null;
+    /** Deny rules that would block this from now on. */
+    denyRules: string[];
   }[];
   /** `id` is valid only inside this report. `count` is null when the use is unknown. */
   rules: {
@@ -92,8 +95,9 @@ export function renderJson(view: View): string {
       ruleIds: finding.rules.map((rule) => rule.id),
       places: finding.places,
       suggestion: finding.suggestion,
+      denyRules: finding.denyRules,
     })),
-    rules: view.rules.map(({ text, id, period: _period, ...rest }) => ({
+    rules: view.rules.map(({ text, id, ...rest }) => ({
       id,
       rule: text,
       ...rest,

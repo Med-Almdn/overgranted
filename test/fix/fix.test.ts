@@ -266,10 +266,6 @@ describe('notes in the preview', () => {
     const [collected, assessment] = input([local, 'Bash(*)', 'remove']);
     const line = '  1. Remove "Bash(*)". It was not used.';
     expect(describePlan(await planFix(collected, assessment)).split('\n')).toContain(line);
-    collected.defaultMode = 'bypassPermissions';
-    expect(describePlan(await planFix(collected, assessment))).toContain(
-      `${line} Permission checks are turned off`,
-    );
   });
 });
 

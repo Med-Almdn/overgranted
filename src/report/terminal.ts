@@ -1,26 +1,32 @@
 import { styleText } from 'node:util';
 import type { Severity } from '../types.js';
 import {
-  certaintySentence,
+  COULD_NOT_TELL,
+  doubtSentence,
   fixText,
   historySentence,
   placeText,
   plural,
+  problemsSentence,
   SERVER_NOTE,
+  scoreText,
+  serversSentence,
   serverText,
   skippedSentence,
   usageSentence,
   type View,
-  type ViewRule,
+  type ViewFinding,
 } from './model.js';
 
 type Style = Parameters<typeof styleText>[0];
 
 const WIDTH = 80;
-const MAX_FINDINGS = 8;
-const MAX_RULES = 3;
-const MAX_PLACES = 5;
-const MAX_SERVERS = 20;
+/** Where the text of a problem starts. */
+const INDENT = 15;
+/** Width of the names in front of the facts, with the space before and after. */
+const LABEL = 12;
+const MAX_TITLE = 44;
+const MAX_FINDINGS = 10;
 const MAX_WARNINGS = 5;
 const WIDE =
   /[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe6f\uff00-\uff60\uffe0-\uffe6\u{1f300}-\u{1faff}\u{20000}-\u{3fffd}]/u;
@@ -84,8 +90,27 @@ function pad(text: string, width: number): string {
 }
 
 export interface TerminalOptions {
-  /** List every MCP server, however many there are. */
+  /** List every MCP server instead of one line about all of them. */
   allServers?: boolean;
+  /** Explain every problem instead of giving each one line. */
+  allProblems?: boolean;
+}
+
+/** What a problem is about, in a few characters: a rule or a file name. */
+function targetOf(finding: ViewFinding): string {
+  const [rule] = finding.rules;
+  if (rule) return rule.text;
+  return (
+    finding.denyRules.map((deny) => /^Read\(\/\/\*\*\/(.+)\)$/.exec(deny)?.[1] ?? deny)[0] ?? ''
+  );
+}
+
+/** The title without the part that is shown next to it. */
+function shortTitle(finding: ViewFinding, target: string): string {
+  if (!target) return finding.title;
+  return finding.id.startsWith('risky-')
+    ? finding.title.replace(/: .*$/, '')
+    : finding.title.replace(/ \([^()]*\)/, '');
 }
 
 export function renderTerminal(
@@ -100,6 +125,11 @@ export function renderTerminal(
     for (const line of wrap(value, WIDTH - indent)) out.push(' '.repeat(indent) + line);
   };
   const heading = (value: string) => out.push('', paint('bold', value));
+  /** A label, then text that stays in its own column. */
+  const row = (label: string, value: string) =>
+    wrap(value, WIDTH - LABEL).forEach((line, index) => {
+      out.push(`  ${paint('dim', pad(index === 0 ? label : '', LABEL - 2))}${line}`);
+    });
 
   const gradeStyle: Style =
     view.grade === 'A' || view.grade === 'B'
@@ -110,65 +140,82 @@ export function renderTerminal(
   out.push(
     `${paint('bold', 'overgranted')}  Claude Code permission report`,
     '',
-    `  ${paint(gradeStyle, `Grade ${view.grade}`)}   ${view.score} out of 100   ${view.verdict}`,
-    '',
+    `  ${paint(gradeStyle, `Grade ${view.grade}`)}   ${view.score === null ? '' : `${scoreText(view)}   `}${view.verdict}`,
   );
-  text(usageSentence(view));
-  const certainty = certaintySentence(view);
-  if (certainty) text(certainty);
-
-  heading(view.findings.length ? 'Problems, most serious first' : 'Problems');
-  if (view.findings.length === 0) {
-    text('No problems found.');
-  }
-  const indent = 17;
-  const ruleLine = (rule: ViewRule) => {
-    const where = ` (${rule.scope})`;
-    return `${' '.repeat(indent)}${shorten(rule.text, WIDTH - indent - where.length)}${paint('dim', where)}`;
-  };
-  view.findings.slice(0, MAX_FINDINGS).forEach((finding, index) => {
-    if (index > 0) out.push('');
-    const label = paint(SEVERITY_STYLE[finding.severity], pad(finding.severity.toUpperCase(), 6));
-    const points = (finding.points > 0 ? `-${finding.points}` : '0').padStart(5);
-    const [first = '', ...rest] = wrap(finding.title, WIDTH - indent);
-    out.push(`  ${label}${points}    ${paint('bold', first)}`);
-    for (const line of rest) out.push(' '.repeat(indent) + paint('bold', line));
-    text(finding.reason, indent);
-    for (const rule of finding.rules.slice(0, MAX_RULES)) out.push(ruleLine(rule));
-    if (finding.rules.length > MAX_RULES) {
-      text(`and ${plural(finding.rules.length - MAX_RULES, 'more rule')}`, indent);
-    }
-    for (const place of finding.places.slice(0, MAX_PLACES)) {
-      text(`${place.project}: ${placeText(place)}`, indent);
-    }
-    if (finding.places.length > MAX_PLACES) {
-      text(`and ${plural(finding.places.length - MAX_PLACES, 'more project')}`, indent);
-    }
-    const fix = fixText(finding);
-    if (fix) text(`Fix: ${fix}`, indent);
-  });
-  const hidden = view.findings.length - MAX_FINDINGS;
-  if (hidden > 0) {
+  text(problemsSentence(view));
+  const doubt = doubtSentence(view);
+  if (doubt) {
     out.push('');
-    text(`${plural(hidden, 'more problem')}. See all of them with: npx overgranted --html`);
+    text(doubt);
   }
 
-  heading('MCP servers');
-  if (view.servers.length === 0) text('None configured.');
-  const servers = options.allServers ? view.servers : view.servers.slice(0, MAX_SERVERS);
-  const nameWidth = Math.min(36, Math.max(0, ...servers.map((server) => cells(server.name))));
-  for (const server of servers) {
-    out.push(`  ${pad(shorten(server.name, nameWidth), nameWidth)}   ${serverText(server, view)}`);
-  }
-  const more = view.servers.length - servers.length;
-  const noted = servers.some((server) => server.status === 'not-used');
-  if (more > 0) text(`and ${more} more. List them all with: npx overgranted --servers`);
-  if (noted) text(SERVER_NOTE);
+  const start = (finding: ViewFinding) => {
+    const label = paint(SEVERITY_STYLE[finding.severity], pad(finding.severity.toUpperCase(), 6));
+    return `  ${label}${(finding.points > 0 ? `-${finding.points}` : '0').padStart(5)}  `;
+  };
 
-  heading('History checked');
-  text(historySentence(view));
+  const showShort = () => {
+    const shown = view.findings.slice(0, MAX_FINDINGS).map((finding) => {
+      const target = targetOf(finding);
+      return { finding, target, title: shortTitle(finding, target) };
+    });
+    const column = Math.min(MAX_TITLE, Math.max(0, ...shown.map(({ title }) => cells(title))));
+    if (shown.length > 0) out.push('');
+    for (const { finding, target, title } of shown) {
+      const [first = '', ...rest] = wrap(title, target ? column : WIDTH - INDENT);
+      const others = finding.rules.length > 1 ? ` +${finding.rules.length - 1}` : '';
+      const room = WIDTH - INDENT - column - 2 - others.length;
+      const about = target ? `  ${shorten(target, room)}${others}` : '';
+      out.push(`${start(finding)}${about ? pad(first, column) : first}${paint('dim', about)}`);
+      for (const line of rest) out.push(' '.repeat(INDENT) + line);
+    }
+    const hidden = view.findings.length - shown.length;
+    if (hidden > 0) text(`and ${plural(hidden, 'more problem')}`);
+  };
+
+  const showDetails = () => {
+    for (const finding of view.findings) {
+      const [first = '', ...rest] = wrap(finding.title, WIDTH - INDENT);
+      out.push('', start(finding) + paint('bold', first));
+      for (const line of rest) out.push(' '.repeat(INDENT) + paint('bold', line));
+      text(finding.reason, INDENT);
+      for (const rule of finding.rules) {
+        const where = ` (${rule.scope})`;
+        const name = shorten(rule.text, WIDTH - INDENT - where.length);
+        out.push(`${' '.repeat(INDENT)}${name}${paint('dim', where)}`);
+      }
+      for (const place of finding.places) text(`${place.project}: ${placeText(place)}`, INDENT);
+      if (finding.denyRules.length > 0) {
+        const rules = finding.denyRules.map((rule) => JSON.stringify(rule)).join(', ');
+        text(`To block this, add to "deny": ${rules}`, INDENT);
+      }
+      const fix = fixText(finding);
+      if (fix) text(`Fix: ${fix}`, INDENT);
+    }
+  };
+  if (options.allProblems) showDetails();
+  else showShort();
+
+  out.push('');
+  row('Rules', usageSentence(view));
+  if (!options.allServers) row('Servers', serversSentence(view));
   const skipped = skippedSentence(view);
-  if (skipped) text(skipped);
+  row(
+    'History',
+    [historySentence(view), skipped, options.allProblems ? '' : 'Some actions leave no record.']
+      .filter(Boolean)
+      .join(' '),
+  );
+
+  if (options.allServers) {
+    heading('MCP servers');
+    if (view.servers.length === 0) text('None configured.');
+    const width = Math.min(36, Math.max(0, ...view.servers.map(({ name }) => cells(name))));
+    for (const server of view.servers) {
+      out.push(`  ${pad(shorten(server.name, width), width)}   ${serverText(server, view)}`);
+    }
+    if (view.servers.some((server) => server.status === 'not-used')) text(SERVER_NOTE);
+  }
 
   if (view.warnings.length > 0) {
     heading('Warnings');
@@ -178,15 +225,23 @@ export function renderTerminal(
     }
   }
 
-  heading('What this report cannot see');
-  for (const limit of view.limits) text(limit);
+  if (options.allProblems) {
+    heading('What this report cannot see');
+    for (const limit of view.limits) text(limit);
+    if (view.counts.couldNotTell) text(COULD_NOT_TELL);
+  }
 
-  if (view.fixable > 0) {
-    heading('Next step');
-    text(
-      `Preview the suggested fixes for ${plural(view.fixable, 'rule')}. Nothing changes until you agree.`,
-    );
-    out.push('', `  ${paint('bold', 'npx overgranted fix')}`);
+  const next: [string, string][] = [];
+  if (view.fixable > 0 || view.findings.some((finding) => finding.denyRules.length > 0)) {
+    next.push(['Choose fixes', 'fix']);
+  }
+  if (!options.allProblems && (view.findings.length > 0 || view.counts.couldNotTell)) {
+    next.push(['See details', '--problems']);
+  }
+  if (!options.allServers && view.servers.length > 0) next.push(['List servers', '--servers']);
+  if (next.length > 0) out.push('');
+  for (const [label, command] of next) {
+    out.push(`  ${pad(`${label}:`, 16)}${paint('bold', `npx overgranted ${command}`)}`);
   }
   return `${out.join('\n')}\n`;
 }

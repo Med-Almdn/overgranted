@@ -1,5 +1,5 @@
-import { lstat, readFile, writeFile } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { assess } from './assess/index.js';
 import { redact } from './assess/redact.js';
@@ -8,6 +8,7 @@ import { applyFix, describePlan, planFix, planUndo, undo } from './fix/index.js'
 import { match } from './match/index.js';
 import { render } from './report/index.js';
 import { stripControl } from './shared/sanitize.js';
+import type { Assessment } from './types.js';
 
 export interface Io {
   home: string;
@@ -17,6 +18,8 @@ export interface Io {
   customConfigDir?: boolean;
   out(text: string): void;
   err(text: string): void;
+  /** Short status shown while working. Missing when nobody is watching. */
+  progress?: (text: string) => void;
   /** Undefined when no person is there to answer. */
   ask?: (question: string) => Promise<string>;
 }
@@ -25,24 +28,21 @@ export const HELP = `overgranted: see what your AI agent can do, what it actuall
 
 Usage
   overgranted                 Show the report. Changes nothing.
-  overgranted --html [file]   Save the report as a web page.
   overgranted --json          Print the report as JSON.
   overgranted fix             Preview safer settings, then choose which to apply.
   overgranted undo            Show what the last fix changed, then ask before restoring it.
 
 Options
   --all       Include every project found in your history.
-  --servers   List every MCP server. Without it, the report shows the first 20.
+  --problems  Explain every problem: the reason, the rules, where it happened and the fix.
+  --servers   List every MCP server and how often it was used.
+  --check     Exit with code 3 if a rule problem is medium or high, or there is no grade.
   --force     With undo: restore files even if they changed since the fix.
   --help      Show this help.
   --version   Show the version.
 
 It works offline. It reads Claude Code settings, session history and the names of
 your MCP servers.`;
-
-/** The generated page carries this tag near its start. */
-const REPORT_MARK = '<meta name="generator" content="overgranted">';
-const DEFAULT_REPORT = 'overgranted-report.html';
 
 const show = (text: string) => redact(stripControl(text));
 
@@ -55,10 +55,11 @@ function parse(argv: string[]) {
       allowPositionals: true,
       options: {
         all: { type: 'boolean' },
+        check: { type: 'boolean' },
         force: { type: 'boolean' },
         help: { type: 'boolean', short: 'h' },
-        html: { type: 'boolean' },
         json: { type: 'boolean' },
+        problems: { type: 'boolean' },
         servers: { type: 'boolean' },
         version: { type: 'boolean', short: 'v' },
       },
@@ -71,22 +72,6 @@ function parse(argv: string[]) {
 async function version(): Promise<string> {
   const text = await readFile(new URL('../package.json', import.meta.url), 'utf8');
   return (JSON.parse(text) as { version: string }).version;
-}
-
-/** Replaces an earlier report, but never some other file. */
-async function saveReport(file: string, html: string): Promise<void> {
-  const link = await lstat(file).catch(() => undefined);
-  if (link && !link.isFile()) throw new Error(`${file} is not a normal file. Choose another name.`);
-  const existing = await readFile(file, 'utf8').catch((error: NodeJS.ErrnoException) => {
-    if (error.code === 'ENOENT') return undefined;
-    throw error;
-  });
-  if (existing !== undefined && !existing.slice(0, 4000).includes(REPORT_MARK)) {
-    throw new Error(
-      `${file} already exists and is not an overgranted report. Choose another name.`,
-    );
-  }
-  await writeFile(file, html, { mode: 0o600 });
 }
 
 /**
@@ -123,6 +108,19 @@ async function choose(ask: NonNullable<Io['ask']>, io: Io, total: number): Promi
   return [];
 }
 
+const CHECK_FAILED = 3;
+
+/** Past reads and sessions do not count: a check in a script is about the current settings. */
+function needsWork({ grade, findings }: Assessment): boolean {
+  return (
+    grade === '?' ||
+    findings.some(
+      ({ id, severity, ruleIds }) =>
+        severity !== 'low' && (ruleIds.length > 0 || id === 'bypass-permissions'),
+    )
+  );
+}
+
 const NO_TERMINAL = 'Nothing was changed. Run this in a terminal so you can answer.';
 
 async function main(argv: string[], io: Io): Promise<number> {
@@ -135,24 +133,25 @@ async function main(argv: string[], io: Io): Promise<number> {
     io.out(await version());
     return 0;
   }
-  if (values.html && values.json) throw new UsageError('Use --html or --json, not both.');
 
   const first = positionals[0];
-  if (values.html && (first === 'fix' || first === 'undo')) {
-    throw new UsageError(`--html does not work with ${first}.`);
-  }
-  const command = !values.html && (first === 'fix' || first === 'undo') ? first : 'report';
-  const extra = positionals.slice(command === 'report' ? (values.html ? 1 : 0) : 1);
+  const command = first === 'fix' || first === 'undo' ? first : 'report';
+  const extra = positionals.slice(command === 'report' ? 0 : 1);
   if (extra.length > 0) throw new UsageError(`Unknown argument: ${extra[0]}`);
-  if (command !== 'report' && (values.html || values.json)) {
-    throw new UsageError(`--html and --json do not work with ${command}.`);
+  if (command !== 'report' && values.json) {
+    throw new UsageError(`--json does not work with ${command}.`);
   }
   if (values.force && command !== 'undo') throw new UsageError('--force only works with undo.');
 
-  if (values.servers && (command !== 'report' || values.html || values.json)) {
-    throw new UsageError(
-      '--servers only works with the terminal report. The other reports list every server.',
-    );
+  if (values.check && command !== 'report') {
+    throw new UsageError('--check only works with the report.');
+  }
+  for (const name of ['problems', 'servers'] as const) {
+    if (values[name] && (command !== 'report' || values.json)) {
+      throw new UsageError(
+        `--${name} only works with the normal report. The JSON report always lists everything.`,
+      );
+    }
   }
 
   const backupDir = join(io.home, '.overgranted', 'backups');
@@ -191,28 +190,28 @@ async function main(argv: string[], io: Io): Promise<number> {
     );
   }
 
+  io.progress?.('Reading settings and session history...');
   const collected = await collect({
     home: io.home,
     cwd: io.cwd,
     all: values.all,
     managedFile: io.managedFile,
   });
+  io.progress?.(
+    `Checking ${collected.rules.length} rules against ${collected.calls.length} recorded actions...`,
+  );
   const matched = match(collected);
   const assessment = assess(collected, matched);
+  io.progress?.('');
 
   if (command === 'report') {
-    if (values.html) {
-      const file = resolve(io.cwd, first ?? DEFAULT_REPORT);
-      await saveReport(file, render(collected, matched, assessment, 'html'));
-      io.out(`Report saved to ${show(file)}`);
-    } else {
-      const format = values.json ? 'json' : 'terminal';
-      io.out(render(collected, matched, assessment, format, { allServers: values.servers }));
-    }
-    return 0;
+    const format = values.json ? 'json' : 'terminal';
+    const options = { allServers: values.servers, allProblems: values.problems };
+    io.out(render(collected, matched, assessment, format, options));
+    return values.check && needsWork(assessment) ? CHECK_FAILED : 0;
   }
 
-  const plan = await planFix(collected, assessment);
+  const plan = await planFix(collected, assessment, join(io.home, '.claude', 'settings.json'));
   io.out(describePlan(plan));
   if (plan.changes.length === 0) return 0;
   if (!io.ask) {
@@ -234,7 +233,7 @@ async function main(argv: string[], io: Io): Promise<number> {
   return 0;
 }
 
-/** Runs one command and returns the exit code: 0 fine, 1 failed, 2 wrong usage. */
+/** Returns the exit code: 0 fine, 1 failed, 2 wrong usage, 3 when --check found a problem. */
 export async function run(argv: string[], io: Io): Promise<number> {
   try {
     return await main(argv, io);

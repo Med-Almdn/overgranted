@@ -8,7 +8,20 @@ export interface ParsedRule {
   spec?: string;
 }
 
+/** Every rule is compared with every other one, so the result is kept. */
+const parsed = new Map<string, ParsedRule>();
+
 export function parseRule(raw: string): ParsedRule {
+  let result = parsed.get(raw);
+  if (!result) {
+    if (parsed.size > 20_000) parsed.clear();
+    result = parse(raw);
+    parsed.set(raw, result);
+  }
+  return result;
+}
+
+function parse(raw: string): ParsedRule {
   const text = raw.trim();
   const open = text.indexOf('(');
   if (open < 0 || !text.endsWith(')')) return { tool: text };
@@ -35,10 +48,12 @@ export interface Risk {
   better: 'remove' | 'ask';
   /** Set when the rule covers every file. */
   files?: 'read' | 'edit';
+  /** As powerful as allowing any command. */
+  anyCode?: boolean;
 }
 
 const DELETE = 'delete files or resources';
-const FORCE_PUSH = 'force push and overwrite shared Git history';
+const FORCE_PUSH = 'force push over shared Git history';
 const PUBLISH = 'publish packages or releases';
 const DEPLOY = 'deploy or change live systems';
 const SEND = 'send messages for you';
@@ -48,6 +63,10 @@ const DATABASE = 'delete or change database data';
 const CREDENTIALS = 'read passwords or keys';
 const ANY_CODE = 'run almost any command';
 const SEND_DATA = 'send data to any website';
+const SEND_FILES = 'send files to other computers';
+const MERGE = 'merge code into shared branches';
+const BROWSER = 'run code in a web browser';
+const CHANGE_SETUP = 'change its own settings or your startup files';
 const CHANGE_FILES = 'change any file on this computer';
 const READ_FILES = 'read any file on this computer';
 
@@ -84,6 +103,7 @@ const COMMAND_RISKS: CommandRisk[] = [
   { what: PUBLISH, programs: 'gh glab', args: /\brelease (?:create|upload|\*)/ },
   // GitHub command line
   { what: DELETE, programs: 'gh glab', args: /\bdelete\b|\brepo \*|-X DELETE|\bapi \*/ },
+  { what: MERGE, programs: 'gh glab', args: /\b(?:pr|mr) (?:merge\b|\*)/ },
   { what: CREDENTIALS, programs: 'gh glab', args: /\bauth (?:token|\*)/ },
   { what: ACCESS, programs: 'gh glab', args: /\b(?:secret (?:set|\*)|repo edit|ssh-key add)/ },
   { what: SEND, programs: 'gh glab', args: /\b(?:issue|pr|mr) (?:comment|review|note)\b/ },
@@ -139,7 +159,7 @@ const COMMAND_RISKS: CommandRisk[] = [
   { what: PAY, programs: 'curl', args: /api(?:-m)?\.(?:stripe|paypal)\.com/, allowBroad: true },
   { what: PAY, programs: 'stripe', args: /\b(?:create|update|capture|confirm|cancel|post)\b/ },
   // Access
-  { what: ACCESS, programs: 'chmod', args: /^(?!(?:[ugoa]*\+x)\b)/ },
+  { what: ACCESS, programs: 'chmod', args: /^(?!(?:[ugoa]*\+x|0?[67][045][045])\b)/ },
   {
     what: ACCESS,
     programs:
@@ -157,8 +177,13 @@ const COMMAND_RISKS: CommandRisk[] = [
   { what: DATABASE, programs: 'prisma', args: /\b(?:migrate reset|db push|db execute)\b/ },
   { what: DATABASE, programs: 'supabase', args: /\bdb (?:reset|push|\*)/ },
   { what: DATABASE, programs: 'rails rake', args: /\bdb:(?:drop|reset|\*)/, allowBroad: true },
+  { what: SEND_FILES, programs: 'scp rsync sftp ftp nc ncat', args: /^(?:-\S+ )*\*/ },
   // Credentials
-  { what: CREDENTIALS, programs: 'printenv' },
+  {
+    what: CREDENTIALS,
+    programs: 'printenv',
+    args: /^$|\*|key|token|secret|pass|cred/i,
+  },
   { what: CREDENTIALS, programs: 'op vault bw pass lpass' },
   { what: CREDENTIALS, programs: 'security', args: /\b(?:find|dump)-/ },
   { what: CREDENTIALS, programs: 'gpg', args: /--export-secret/, allowBroad: true },
@@ -166,15 +191,20 @@ const COMMAND_RISKS: CommandRisk[] = [
 
 /** Followed by a wildcard, these accept any code. */
 const RUNS_ANYTHING = new Set(
-  'python python2 python3 py node nodejs deno bun ruby perl php lua osascript wscript cscript sudo doas env xargs eval exec npx bunx pnpx uvx ssh wsl invoke-expression iex start-process su nohup command time timeout nice'.split(
+  'python python2 python3 py node nodejs tsx ts-node deno bun ruby perl php lua osascript wscript cscript sudo doas env xargs eval exec npx bunx pnpx uvx claude ssh wsl invoke-expression iex start-process su nohup command time timeout nice'.split(
     ' ',
   ),
 );
 const RUNS_ANYTHING_TWO_WORDS =
-  /^(?:(?:npm|pnpm|yarn) (?:exec|dlx)|uv run|poetry run|bundle exec|(?:docker|kubectl) exec) (?:-\S+ )*\*/;
+  /^(?:(?:npm|pnpm|yarn) (?:exec|dlx)|uv run|poetry run|bundle exec|(?:docker|podman|kubectl) exec|(?:docker|podman) (?:run|compose)|docker-compose|go run) (?:-\S+ )*\*|^find .*-(?:exec|ok)\w* \*/;
+/** `docker *` includes `docker run`, and `npm *` includes `npm exec`. */
+const INCLUDES_RUNNER = new Set('npm pnpm yarn docker podman uv poetry go bundle'.split(' '));
 
 function runsAnything({ program, args }: Command): boolean {
   if (program.startsWith('*')) return true;
+  // `command -v` only looks up where a program is.
+  if (program === 'command' && /^-[vV]$/.test(args[0] ?? '')) return false;
+  if (INCLUDES_RUNNER.has(program) && /^\*+$/.test(args.join(' '))) return true;
   const name = program.replace(/\*+$/, '');
   if (!RUNS_ANYTHING.has(name) && !isShell(name)) {
     return RUNS_ANYTHING_TWO_WORDS.test([program, ...args].join(' ').slice(0, 1000));
@@ -207,7 +237,9 @@ function commandRisk(spec: string): string | undefined {
     if (runsAnything(command)) return ANY_CODE;
     const program = command.program.replace(/\*+$/, '');
     const args = command.args.join(' ').slice(0, 1000);
-    const onlyWildcard = args.startsWith('*') || program !== command.program;
+    // `git -C *` leaves the rest of the command open too.
+    const open = /^\*+$/.test(args.replace(/^(?:-\S+ )+(?=\*)/, ''));
+    const onlyWildcard = open || args.startsWith('*') || program !== command.program;
     for (const risk of RISKS_BY_PROGRAM.get(program) ?? []) {
       if (!risk.args || risk.args.test(args) || (onlyWildcard && !risk.allowBroad))
         return risk.what;
@@ -234,9 +266,13 @@ const MCP_RISKS: { what: string; words: string }[] = [
     words:
       'grant revoke permission permissions share sharing invite role roles collaborator member',
   },
+  { what: MERGE, words: 'merge' },
   { what: ANY_CODE, words: 'exec execute shell terminal eval' },
+  { what: BROWSER, words: 'evaluate javascript' },
 ];
 const MCP_SECRET_WORDS = /^(?:secrets?|passwords?|credentials?|tokens?|apikey)$/;
+/** Tokens that are a unit of text or a design value, not a password. */
+const HARMLESS_TOKENS = /^(?:count|design|usage|max|limit|color|theme)$/;
 const READ_VERBS =
   /^(?:get|list|search|read|find|fetch|query|describe|view|show|count|check|lookup|download|draft)$/;
 /** Used when a rule covers every tool of a server. */
@@ -244,6 +280,10 @@ const MCP_SERVERS: { what: string; name: RegExp }[] = [
   { what: PAY, name: /stripe|paypal|billing|payment/i },
   { what: SEND, name: /mail|slack|discord|telegram|whatsapp|twilio|teams/i },
   { what: DATABASE, name: /postgres|mysql|mongo|sqlite|supabase|database|^db$/i },
+  { what: ANY_CODE, name: /shell|terminal|desktop.?commander|^ssh/i },
+  { what: BROWSER, name: /playwright|puppeteer|chrome|browser/i },
+  { what: DELETE, name: /github|gitlab/i },
+  { what: 'change files in the folders it can reach', name: /filesystem/i },
   { what: DEPLOY, name: /vercel|netlify|cloudflare|kubernetes|k8s|^aws|terraform/i },
 ];
 
@@ -257,7 +297,12 @@ function mcpRisk(tool: string): string | undefined {
     .toLowerCase()
     .split(/[^a-z]+/)
     .filter(Boolean);
-  if (words.some((word) => MCP_SECRET_WORDS.test(word))) return CREDENTIALS;
+  const secret = words.filter((word) => MCP_SECRET_WORDS.test(word));
+  const harmless = words.some((word) => HARMLESS_TOKENS.test(word));
+  if (secret.some((word) => !harmless || !word.startsWith('token'))) return CREDENTIALS;
+  const joined = words.join('_');
+  if (/(?:start_process|run_(?:command|script))/.test(joined)) return ANY_CODE;
+  if (joined.includes('run_code')) return BROWSER;
   if (READ_VERBS.test(words[0] ?? '') || words.includes('draft')) return undefined;
   return MCP_RISKS.find((risk) => {
     const list = risk.words.split(' ');
@@ -276,24 +321,34 @@ function coversAllFiles(spec: string | undefined): boolean {
   return /^(?:~|(?:\/\/)?(?:\/?[a-z]:?)?(?:\/{0,2}(?:users|home|root)(?:\/[^/]+)?)?)$/.test(folder);
 }
 
+/** Files that decide what Claude or your shell may do next time. */
+const SETUP_FILES =
+  /(?:^|\/)(?:\.claude\/(?:\*|settings|hooks)|\.(?:bash|zsh)(?:rc|env|_profile)|\.profile|\.gitconfig|\.ssh\/)/i;
+
 export function findRisk(rule: Rule): Risk | undefined {
   const { tool, spec } = parseRule(rule.raw);
   if (tool.startsWith('mcp__')) {
     const what = mcpRisk(tool);
-    return what ? { what, broad: true, better: 'remove' } : undefined;
+    return what ? { what, broad: true, better: 'remove', anyCode: what === ANY_CODE } : undefined;
   }
   if (isFileTool(tool) && coversAllFiles(spec)) {
     return tool === 'Read'
       ? { what: READ_FILES, broad: true, better: 'remove', files: 'read' }
       : { what: CHANGE_FILES, broad: true, better: 'remove', files: 'edit' };
   }
+  if (tool === 'WebFetch' && /^(?:domain[: ])?\**$/.test(spec ?? '')) {
+    return { what: SEND_DATA, broad: true, better: 'remove' };
+  }
   if (spec === undefined) return undefined;
+  if (isFileTool(tool) && tool !== 'Read' && SETUP_FILES.test(spec.replaceAll('\\', '/'))) {
+    return { what: CHANGE_SETUP, broad: true, better: 'remove' };
+  }
   const broad = spec.includes('*');
   if (isShellTool(tool)) {
     const what = commandRisk(spec);
     // Claude runs cat and similar commands without a rule, so only an ask rule stops them.
     const better = what === CREDENTIALS && sensitiveInCommand(spec).length > 0 ? 'ask' : 'remove';
-    return what ? { what, broad, better } : undefined;
+    return what ? { what, broad, better, anyCode: what === ANY_CODE } : undefined;
   }
   if (tool === 'Read') {
     const path = spec.replace(/\/\*+$/, '');

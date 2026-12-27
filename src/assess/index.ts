@@ -11,18 +11,26 @@ import type {
 } from '../types.js';
 import { containsSecret, redact } from './redact.js';
 import { allowsAnyCommand, findRisk, isCovered, isWider, parseRule, type Risk } from './risks.js';
-import { findSensitiveReads } from './sensitive.js';
+import { findSensitiveReads, isDenied } from './sensitive.js';
 
-/** Points lost per finding, and the most one kind can cost. */
+/**
+ * Points lost per kind: for the first finding, for each one after it, and at most.
+ * The first ones are set so that an open problem alone gives the grade that fits it:
+ * no checks F, any command D, almost any command C, another risky rule B.
+ */
 const POINTS = {
-  bypass: { each: 40, max: 40 },
-  anyCommand: { each: 30, max: 30 },
-  secret: { each: 25, max: 25 },
-  risky: { each: 10, max: 30 },
-  /** Broad risky rules that are in use. Half the price, because they serve a purpose. */
-  riskyUsed: { each: 5, max: 15 },
-  sensitive: { each: 5, max: 15 },
-  unused: { each: 1, max: 10 },
+  bypass: { first: 45, next: 0, max: 45 },
+  anyCommand: { first: 35, next: 0, max: 35 },
+  secret: { first: 25, next: 0, max: 25 },
+  anyCode: { first: 21, next: 2, max: 25 },
+  risky: { first: 11, next: 10, max: 31 },
+  /** Broad risky rules that are in use. Later ones cost less, because they serve a purpose. */
+  riskyUsed: { first: 11, next: 3, max: 20 },
+  /** Exact commands, such as `rm -rf dist`, that were not used. */
+  narrow: { first: 2, next: 2, max: 10 },
+  bypassSessions: { first: 11, next: 0, max: 11 },
+  sensitive: { first: 5, next: 5, max: 15 },
+  unused: { first: 1, next: 1, max: 10 },
 } as const;
 type Kind = keyof typeof POINTS;
 
@@ -55,22 +63,30 @@ function gradeOf(score: number): Grade {
 
 export function assess(collected: Collected, matched: Matched, now = new Date()): Assessment {
   const findings: Finding[] = [];
-  const spent: Record<Kind, number> = {
-    bypass: 0,
-    anyCommand: 0,
-    secret: 0,
-    risky: 0,
-    riskyUsed: 0,
-    sensitive: 0,
-    unused: 0,
-  };
+  const spent = new Map<Kind, number>();
   const charge = (kind: Kind, count = 1) => {
-    const points = Math.min(POINTS[kind].each * count, POINTS[kind].max - spent[kind]);
-    spent[kind] += points;
-    return points;
+    const { first, next, max } = POINTS[kind];
+    const before = spent.get(kind) ?? 0;
+    const after = Math.min(max, before === 0 ? first + next * (count - 1) : before + next * count);
+    spent.set(kind, after);
+    return after - before;
   };
   const add = (finding: Finding) =>
     findings.push({ ...finding, title: clean(finding.title, 160), reason: clean(finding.reason) });
+
+  /** What happens once a rule is gone depends on the mode. */
+  const asks =
+    collected.defaultMode === 'dontAsk'
+      ? 'Claude can no longer do this'
+      : collected.defaultMode === 'auto'
+        ? 'Claude Code checks each use first'
+        : 'Claude asks first';
+
+  /** Removing a rule changes nothing while all checks are off. */
+  const afterwards = (text: string) =>
+    collected.defaultMode === 'bypassPermissions'
+      ? ' Removing it has no effect until permission checks are turned back on.'
+      : text;
 
   const hasHistory = collected.calls.length > 0 && !collected.history.incomplete;
   const isUnused = ({ rule, count, confidence }: RuleUsage) =>
@@ -84,6 +100,21 @@ export function assess(collected: Collected, matched: Matched, now = new Date())
       reason:
         'The default mode is bypassPermissions, so Claude runs almost everything without asking.',
       points: charge('bypass'),
+      ruleIds: [],
+    });
+  }
+
+  const recent = (collected.bypassSessions ?? []).filter(
+    (date) => now.getTime() - Date.parse(date) < 30 * 86_400_000,
+  );
+  if (recent.length > 0 && collected.defaultMode !== 'bypassPermissions') {
+    add({
+      id: 'bypass-sessions',
+      severity: 'medium',
+      title: `${plural(recent.length, 'session')} ran with permission checks off`,
+      reason:
+        'This was in the last 30 days. In that mode, Claude runs almost everything without asking, whatever your allow rules say.',
+      points: charge('bypassSessions'),
       ruleIds: [],
     });
   }
@@ -105,7 +136,7 @@ export function assess(collected: Collected, matched: Matched, now = new Date())
       title: `Any ${tools} command is allowed`,
       reason: unused
         ? `Claude can run every ${tools} command without asking, and this was not used ${periodOf(group, now)}.`
-        : `Claude can run every ${tools} command without asking. Once this is removed, Claude asks first unless a narrower rule allows the command.`,
+        : `Claude can run every ${tools} command without asking.${afterwards(` Once this is removed, ${asks} unless a narrower rule allows the command.`)}`,
       points: charge('anyCommand'),
       ruleIds: group.map(({ rule }) => rule.id),
       // Never 'ask': an ask rule wins over every narrower allow rule.
@@ -175,33 +206,47 @@ export function assess(collected: Collected, matched: Matched, now = new Date())
       next =
         ' Once it is removed, Claude asks before edits, unless your mode accepts them, and for files outside the project.';
     } else if (hasNarrower) {
-      next = ' Once it is removed, Claude asks first, and your narrower rules keep working.';
-    } else next = ' Once it is removed, Claude asks first.';
+      next = ` Once it is removed, ${asks}, and your narrower rules keep working.`;
+    } else next = ` Once it is removed, ${asks}.`;
     const without =
       risk.files === 'read'
         ? 'without asking, including ones with passwords and keys'
         : 'without asking';
+    const kind = !broad
+      ? 'narrow'
+      : risk.anyCode || risk.files === 'edit'
+        ? 'anyCode'
+        : unused
+          ? 'risky'
+          : 'riskyUsed';
     add({
       id: `risky-${++number}`,
-      severity: 'medium',
+      severity: broad || secret ? 'medium' : 'low',
       title: `Can ${what}: ${clean(rule.raw, 90)}`,
       reason: unused
         ? `This rule lets Claude ${what} ${without}, and it was not used ${periodOf(usages, now)}.`
-        : `This rule lets Claude ${what} ${without}.${next}`,
-      points: secret ? 0 : unused ? charge('risky') : broad ? charge('riskyUsed') : 0,
+        : `This rule lets Claude ${what} ${without}.${next && afterwards(next)}`,
+      points: secret ? 0 : charge(kind),
       ruleIds: usages.map(({ rule: same }) => same.id),
       ...(!secret && { suggestion: ask ? ('ask' as const) : ('remove' as const) }),
     });
   }
 
-  for (const [kind, { count, places }] of findSensitiveReads(collected.calls)) {
+  const denied = collected.rules
+    .filter((r) => r.decision === 'deny' && (r.scope === 'user' || r.scope === 'managed'))
+    .map((rule) => rule.raw);
+  for (const [kind, { count, places, deny }] of findSensitiveReads(collected.calls)) {
+    const missing = deny.filter((rule) => !isDenied(rule, denied));
+    const blocked = missing.length === 0;
     add({
       id: `sensitive-read-${kind.id}`,
-      severity: 'medium',
+      severity: blocked ? 'low' : 'medium',
       title: `Claude read ${kind.label} ${plural(count, 'time')}`,
-      reason:
-        'Files like this often hold passwords or keys, which then become part of the conversation.',
-      points: charge('sensitive'),
+      reason: blocked
+        ? 'Your deny rules now cover the files that were read. Replace any password or key that was read before.'
+        : 'Files like this often hold passwords or keys, which can end up in the conversation.',
+      points: blocked ? 0 : charge('sensitive'),
+      ...(!blocked && { denyRules: missing }),
       ruleIds: [],
       places: places.map((place) => ({ ...place, project: clean(place.project, 80) })),
     });
@@ -230,5 +275,5 @@ export function assess(collected: Collected, matched: Matched, now = new Date())
     score -= finding.points;
   }
   findings.sort(bySeverity);
-  return { score, grade: gradeOf(score), findings };
+  return { score, grade: collected.settingsIncomplete ? '?' : gradeOf(score), findings };
 }

@@ -62,7 +62,7 @@ export async function readManaged(file: string, warnings: string[]): Promise<Set
 }
 
 /** Ids use the position, not the text, because the text may hold a secret. */
-export function rulesOf(settings: SettingsFile, warnings: string[]): Rule[] {
+export function rulesOf(settings: SettingsFile, warnings: string[], problems: string[]): Rule[] {
   const { file, scope, permissions } = settings;
   const fileId = createHash('sha256').update(pathKey(file)).digest('hex').slice(0, 12);
   const rules: Rule[] = [];
@@ -70,7 +70,7 @@ export function rulesOf(settings: SettingsFile, warnings: string[]): Rule[] {
     const list = permissions[decision];
     if (list === undefined) continue;
     if (!Array.isArray(list)) {
-      warnings.push(`${file}: "permissions.${decision}" should be a list, so it was skipped`);
+      problems.push(`${file}: "permissions.${decision}" should be a list, so it was skipped`);
       continue;
     }
     let invalid = 0;

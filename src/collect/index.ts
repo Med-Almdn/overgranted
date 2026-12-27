@@ -21,9 +21,14 @@ function isLocalFolder(path: string): boolean {
 
 export async function collect(options: CollectOptions): Promise<Collected> {
   const warnings: string[] = [];
+  /** Warnings that mean some rules could be missing. */
+  const problems: string[] = [];
   const home = resolve(options.home);
   const cwd = resolve(options.cwd);
-  const { calls, history } = await readHistory(join(home, '.claude', 'projects'), warnings);
+  const { calls, history, bypassSessions } = await readHistory(
+    join(home, '.claude', 'projects'),
+    warnings,
+  );
 
   const projects = new Map([[pathKey(cwd), cwd]]);
   if (options.all) {
@@ -37,9 +42,9 @@ export async function collect(options: CollectOptions): Promise<Collected> {
   }
 
   const userFile = join(home, '.claude', 'settings.json');
-  const user = await readSettings(userFile, 'user', warnings);
+  const user = await readSettings(userFile, 'user', problems);
   const managedFile = resolve(options.managedFile ?? managedPath());
-  const managed = await readManaged(managedFile, warnings);
+  const managed = await readManaged(managedFile, problems);
 
   const read = new Set([await realKey(userFile)]);
   const isNew = async (file: string) => {
@@ -64,7 +69,7 @@ export async function collect(options: CollectOptions): Promise<Collected> {
     }
     const layers: SettingsFile[] = [];
     for (const [file, scope] of files) {
-      if (await isNew(file)) layers.push(...(await readSettings(file, scope, warnings)));
+      if (await isNew(file)) layers.push(...(await readSettings(file, scope, problems)));
     }
     if (folder === cwd) current = layers;
     project.push(...layers);
@@ -91,7 +96,9 @@ export async function collect(options: CollectOptions): Promise<Collected> {
   const homeFile = join(home, '.claude.json');
   servers.unshift(...(await homeServers(homeFile, serverKeys, warnings)));
 
-  const rules = [...user, ...project, ...managed].flatMap((file) => rulesOf(file, warnings));
+  const rules = [...user, ...project, ...managed].flatMap((file) =>
+    rulesOf(file, warnings, problems),
+  );
   const defaultMode = resolveMode([...user, ...current, ...managed], warnings);
   if (managed.some((file) => file.data.allowManagedPermissionRulesOnly === true)) {
     warnings.push(
@@ -105,6 +112,8 @@ export async function collect(options: CollectOptions): Promise<Collected> {
     servers,
     ...(defaultMode !== undefined && { defaultMode }),
     history,
-    warnings: warnings.map(stripControl),
+    ...(bypassSessions.length > 0 && { bypassSessions }),
+    ...(problems.length > 0 && { settingsIncomplete: true }),
+    warnings: [...problems, ...warnings].map(stripControl),
   };
 }

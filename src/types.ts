@@ -1,8 +1,9 @@
 export type Decision = 'allow' | 'ask' | 'deny';
 export type Scope = 'user' | 'project' | 'local' | 'managed';
 export type Severity = 'high' | 'medium' | 'low';
-export type Grade = 'A' | 'B' | 'C' | 'D' | 'F';
-export type Format = 'terminal' | 'html' | 'json';
+/** `?` when a settings file could not be read, so a grade would be a guess. */
+export type Grade = 'A' | 'B' | 'C' | 'D' | 'F' | '?';
+export type Format = 'terminal' | 'json';
 
 /** One permission rule. `raw` is the exact string in `file` and may contain a secret. */
 export interface Rule {
@@ -24,6 +25,8 @@ export interface ToolCall {
   project: string;
   /** First working directory of the session. Project rules follow this one. */
   sessionStart?: string;
+  /** The call was refused or found nothing, so no file was opened. */
+  refused?: boolean;
 }
 
 /** Name only. Never carry keys, env values, headers or URLs. */
@@ -58,6 +61,10 @@ export interface Collected {
     /** Some history could not be read, so nothing may be called unused. */
     incomplete?: boolean;
   };
+  /** A settings file could not be read, so rules may be missing. */
+  settingsIncomplete?: boolean;
+  /** Dates of the last message in each session that ran with permission checks off. */
+  bypassSessions?: string[];
   warnings: string[];
 }
 
@@ -99,6 +106,8 @@ export interface Finding {
   ruleIds: string[];
   /** Where sensitive files were read, most recent first. */
   places?: ReadPlace[];
+  /** Deny rules that would block this from now on. Only those that are still missing. */
+  denyRules?: string[];
   suggestion?: 'remove' | 'ask';
 }
 
@@ -112,12 +121,16 @@ export interface FixChange {
   file: string;
   /** Exact stored string. Show it only through redact(). */
   raw: string;
-  action: 'remove' | 'ask';
+  action: 'remove' | 'ask' | 'deny';
+  /** With 'deny': the rules to add. `raw` is then only their text for display. */
+  add?: string[];
   reason: string;
 }
 
 export interface FixPlan {
   changes: FixChange[];
+  /** A settings file that does not exist yet and is created if one of its changes is chosen. */
+  create?: string;
   /** SHA-256 of each file when the plan was made. */
   hashes: Record<string, string>;
   /** Suggestions that cannot be applied, such as managed rules. */

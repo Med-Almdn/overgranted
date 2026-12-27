@@ -159,11 +159,34 @@ function setSessionStarts(sessions: Session[]): void {
   }
 }
 
+/** Claude Code's own words when a rule or the user stopped a call. */
+const REFUSED = /^(?:Permission to use|The user doesn't want|Claude requested permissions)/;
+
+function textOf(content: unknown): string {
+  if (typeof content === 'string') return content;
+  const first: unknown = Array.isArray(content) ? content[0] : undefined;
+  return isRecord(first) && typeof first.text === 'string' ? first.text : '';
+}
+
+/** Marks calls that opened nothing. Any failed Read counts, but a failed command may have run. */
+function markRefused(entry: Json, calls: Map<string, ToolCall>): void {
+  if (entry.type !== 'user' || !isRecord(entry.message)) return;
+  const { content } = entry.message;
+  for (const block of Array.isArray(content) ? content : []) {
+    if (!isRecord(block) || block.type !== 'tool_result' || block.is_error !== true) continue;
+    const call = calls.get(String(block.tool_use_id));
+    if (!call) continue;
+    if (call.tool === 'Read' || REFUSED.test(textOf(block.content).replace(/^<[^>]*>/, ''))) {
+      call.refused = true;
+    }
+  }
+}
+
 export async function readHistory(
   folder: string,
   warnings: string[],
   maxLine = MAX_LINE,
-): Promise<Pick<Collected, 'calls' | 'history'>> {
+): Promise<Pick<Collected, 'calls' | 'history'> & { bypassSessions: string[] }> {
   const history: Collected['history'] = { files: 0, skippedLines: 0 };
   const problem = (text?: string) => {
     history.incomplete = true;
@@ -171,11 +194,13 @@ export async function readHistory(
   };
   const sessions: Session[] = [];
   const seen = new Set<string>();
+  const bypass = new Map<string, string>();
 
   for (const file of await findFiles(folder, problem)) {
     const session: Session = { file, calls: [] };
     sessions.push(session);
     let lost = 0;
+    const open = new Map<string, ToolCall>();
     try {
       // Stand-ins for lines that lack a date or folder, so the call is not lost.
       let at = (await stat(file)).mtime.toISOString();
@@ -203,6 +228,8 @@ export async function readHistory(
           session.start ??= project;
         }
         if (typeof entry.sessionId === 'string') session.id ??= entry.sessionId;
+        if (entry.permissionMode === 'bypassPermissions') bypass.set(session.id ?? file, at);
+        markRefused(entry, open);
         for (const block of assistantContent(entry)) {
           if (!isRecord(block) || block.type !== 'tool_use') continue;
           if (typeof block.name !== 'string' || !block.name) continue;
@@ -210,7 +237,9 @@ export async function readHistory(
             if (seen.has(block.id)) continue;
             seen.add(block.id);
           }
-          session.calls.push({ tool: block.name, input: slim(block.input), at, project });
+          const call: ToolCall = { tool: block.name, input: slim(block.input), at, project };
+          session.calls.push(call);
+          if (typeof block.id === 'string') open.set(block.id, call);
           if (!date) continue;
           if (!history.from || date < history.from) history.from = date;
           if (!history.to || date > history.to) history.to = date;
@@ -226,5 +255,9 @@ export async function readHistory(
       );
   }
   setSessionStarts(sessions);
-  return { calls: sessions.flatMap((session) => session.calls), history };
+  return {
+    calls: sessions.flatMap((session) => session.calls),
+    history,
+    bypassSessions: [...bypass.values()].sort(),
+  };
 }

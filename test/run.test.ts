@@ -47,14 +47,6 @@ test('--json prints valid JSON without the secret', async () => {
   expect(output.join('\n')).not.toContain(FAKE_SECRET);
 });
 
-test('--html saves a page and refuses to replace another file', async () => {
-  expect(await go(['--html', 'out.html'])).toBe(0);
-  expect(await readFile(join(fake.project, 'out.html'), 'utf8')).not.toContain(FAKE_SECRET);
-  await writeFile(join(fake.project, 'notes.html'), 'my notes');
-  expect(await go(['--html', 'notes.html'])).toBe(1);
-  expect(await readFile(join(fake.project, 'notes.html'), 'utf8')).toBe('my notes');
-});
-
 test('fix changes nothing without a yes', async () => {
   const before = await contents();
   expect(await go(['fix'], false)).toBe(0);
@@ -122,20 +114,11 @@ test('undo restores only the backup that was shown', async () => {
   expect(output.join('\n')).toContain('--force');
 });
 
-test('--html keeps a file that only mentions the tool', async () => {
-  await writeFile(join(fake.project, 'notes.md'), 'my notes about overgranted');
-  expect(await go(['--html', 'notes.md'])).toBe(1);
-  expect(await go(['--html', 'fix'])).toBe(2);
-  expect(await readFile(join(fake.project, 'notes.md'), 'utf8')).toBe('my notes about overgranted');
-  expect(await go(['--html'])).toBe(0);
-  expect(await go(['--html'])).toBe(0);
-});
-
 test('wrong usage returns 2', async () => {
   expect(await go(['--nope'])).toBe(2);
   expect(await go(['fxi'])).toBe(2);
   expect(await go(['fix', '--json'])).toBe(2);
   expect(await go(['fix', '--servers'])).toBe(2);
-  expect(await go(['--html', '--servers'])).toBe(2);
+  expect(await go(['--html'])).toBe(2);
   expect(await go(['--servers'])).toBe(0);
 });

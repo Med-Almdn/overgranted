@@ -20,8 +20,6 @@ export interface ViewRule {
   lastUsed: string | null;
   /** Oldest call where the rule could have applied. */
   since: string | null;
-  /** For example "in the last 12 days". Can be shorter than the whole history. */
-  period: string;
 }
 
 export interface ViewPlace {
@@ -42,6 +40,8 @@ export interface ViewFinding {
   places: ViewPlace[];
   suggestion: 'remove' | 'ask' | null;
   anyCommand: boolean;
+  /** Deny rules that would block this from now on. */
+  denyRules: string[];
   /** Rules that `overgranted fix` is able to change. */
   fixable: number;
 }
@@ -57,7 +57,8 @@ export interface ViewServer {
 /** Everything the reports may show. All text is redacted and free of control characters. */
 export interface View {
   grade: Grade;
-  score: number;
+  /** Null when a settings file could not be read. */
+  score: number | null;
   verdict: string;
   defaultMode: string | null;
   history: {
@@ -88,6 +89,7 @@ export interface View {
 }
 
 const VERDICTS: Record<Grade, string> = {
+  '?': 'No grade, because a settings file could not be read',
   A: 'Access is well limited',
   B: 'Good, with small gaps',
   C: 'Some access to tighten',
@@ -98,7 +100,7 @@ const VERDICTS: Record<Grade, string> = {
 const SEVERITY_ORDER: Record<Severity, number> = { high: 0, medium: 1, low: 2 };
 const DAY = 86_400_000;
 
-/** Makes untrusted text safe to show on one line. HTML escaping is still needed. */
+/** Makes untrusted text safe to show on one line. */
 export function clean(text: string): string {
   // Invisible characters go first, so they cannot split a secret and hide it from redact().
   return redact(stripControl(text)).replace(/\s+/g, ' ').trim();
@@ -173,7 +175,6 @@ export function buildView(
       atLeast: status === 'used' && !exact,
       lastUsed: status === 'used' ? isoOrNull(usage.lastUsed) : null,
       since,
-      period: since ? periodText(daysSince(since, now)) : period,
     };
     byOriginalId.set(usage.rule.id, rule);
     return rule;
@@ -206,6 +207,7 @@ export function buildView(
         })),
         suggestion: finding.suggestion ?? null,
         anyCommand: finding.id === 'any-command' || finding.id === 'any-command-unused',
+        denyRules: (finding.denyRules ?? []).map(clean),
         fixable: changeable.length,
       };
     })
@@ -243,7 +245,7 @@ export function buildView(
 
   return {
     grade: assessment.grade,
-    score: Math.round(assessment.score),
+    score: assessment.grade === '?' ? null : Math.round(assessment.score),
     verdict: uncertain ? 'Not enough history to be certain' : VERDICTS[assessment.grade],
     defaultMode: collected.defaultMode ? clean(collected.defaultMode) : null,
     history: {
@@ -277,6 +279,9 @@ export function buildView(
   };
 }
 
+export const scoreText = ({ score }: View) =>
+  score === null ? 'not graded' : `${score} out of 100`;
+
 /** One sentence about how the allow rules were used. */
 export function usageSentence(view: View): string {
   const { allow, used, notUsed, couldNotTell } = view.counts;
@@ -295,19 +300,45 @@ export function usageSentence(view: View): string {
 /** Start of the collector warning that matters enough to sit next to the grade. */
 const WRONG_FOLDER = "Run this in the project's main folder";
 
-/** Explains, near the top, why some or all rules are not called unused. */
-export function certaintySentence(view: View): string | null {
+/** Says, near the top, why this report may be missing something. */
+export function doubtSentence(view: View): string | null {
   const folder = view.warnings.find((warning) => warning.startsWith(WRONG_FOLDER));
-  const use = useCertainty(view);
-  return [folder, use].filter(Boolean).join(' ') || null;
+  const broken =
+    view.score === null
+      ? `Rules may be missing from this report. ${view.warnings[0] ?? ''}. Correct the file, then run this again.`
+      : undefined;
+  const lost = view.history.incomplete
+    ? 'Some history could not be read, so nothing is called unused.'
+    : undefined;
+  return [broken, folder, lost].filter(Boolean).join(' ') || null;
 }
 
-function useCertainty(view: View): string | null {
-  if (view.history.incomplete) {
-    return 'Some history could not be read, so nothing is called unused.';
-  }
-  if (!view.counts.couldNotTell) return null;
-  return '"Could not tell" means too little history (a rule needs at least 20 recorded actions over 7 days before it is called unused) or a rule form that cannot be checked for certain.';
+export const COULD_NOT_TELL =
+  '"Could not tell" means too little history (a rule needs at least 20 recorded actions over 7 days before it is called unused) or a rule form that cannot be checked for certain.';
+
+/** For example "9 problems: 1 high, 8 medium". */
+export function problemsSentence({ findings }: View): string {
+  if (findings.length === 0) return 'No problems found.';
+  const counts = (['high', 'medium', 'low'] as const)
+    .map((level) => [findings.filter(({ severity }) => severity === level).length, level] as const)
+    .filter(([count]) => count > 0)
+    .map(([count, level]) => `${count} ${level}`);
+  return `${plural(findings.length, 'problem')}: ${counts.join(', ')}`;
+}
+
+/** One sentence about all MCP servers together. */
+export function serversSentence(view: View): string {
+  const { servers, history, period } = view;
+  if (servers.length === 0) return 'No MCP servers configured.';
+  const total = `${plural(servers.length, 'MCP server')} configured`;
+  if (!history.available) return `${total}. No history to check them against.`;
+  const count = (status: UseStatus) => servers.filter((server) => server.status === status).length;
+  const [used, idle, unsure] = [count('used'), count('not-used'), count('could-not-tell')];
+  if (idle === servers.length) return `${total}. No calls found ${period}.`;
+  const parts = [`${used} used ${period}`];
+  if (idle) parts.push(`${idle} with no calls found`);
+  if (unsure) parts.push(`${unsure} could not tell`);
+  return `${total}: ${parts.join(', ')}.`;
 }
 
 export function historySentence(view: View): string {
@@ -329,27 +360,12 @@ export function skippedSentence(view: View): string | null {
 export const SERVER_NOTE =
   'Only calls made through Claude Code are counted. Settings do not say when a server was added, so a new one can show no calls.';
 
-export function serverText(server: ViewServer, view: View): string {
-  return server.status === 'not-used' ? `No calls found ${view.period}` : useText(server, view);
-}
-
-export function useText(
-  item: {
-    status: UseStatus;
-    count: number | null;
-    atLeast?: boolean;
-    lastUsed?: string | null;
-    period?: string;
-  },
-  view: View,
-): string {
-  switch (item.status) {
-    case 'used': {
-      const times = `${item.atLeast ? 'at least ' : ''}${plural(item.count ?? 0, 'time')}`;
-      return item.lastUsed ? `${times}, last on ${formatDate(item.lastUsed)}` : times;
-    }
+export function serverText({ status, count }: ViewServer, view: View): string {
+  switch (status) {
+    case 'used':
+      return plural(count ?? 0, 'time');
     case 'not-used':
-      return `Not used ${item.period ?? view.period}`;
+      return `No calls found ${view.period}`;
     case 'could-not-tell':
       return 'Could not tell';
     case 'no-history':
@@ -372,7 +388,7 @@ export function fixText(finding: ViewFinding): string | null {
   }
   const target = finding.rules.length === 1 ? 'this rule' : 'these rules';
   if (finding.suggestion === 'remove' && finding.anyCommand) {
-    return `Remove ${target}. Claude will then ask before commands your other rules do not cover.`;
+    return `Remove ${target}. Narrower rules you have keep working.`;
   }
   return finding.suggestion === 'remove'
     ? `Remove ${target}.`

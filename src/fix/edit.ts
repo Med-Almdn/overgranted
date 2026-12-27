@@ -1,9 +1,7 @@
-import type { FixChange } from '../types.js';
-
 /** The file cannot be edited safely. The message never holds file contents. */
 export class EditError extends Error {}
 
-type Action = FixChange['action'];
+export type Action = 'remove' | 'ask';
 type Json = Record<string, unknown>;
 
 interface Span {
@@ -85,7 +83,7 @@ function only(list: Member[], name: string): Member | undefined {
 const isObject = (v: unknown): v is Json =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
 
-function parse(bytes: Buffer): { bom: string; text: string; root: Json; permissions: Json } {
+function parseRoot(bytes: Buffer): { bom: string; text: string; root: unknown } {
   const full = bytes.toString('utf8');
   if (!Buffer.from(full, 'utf8').equals(bytes)) throw new EditError('it is not valid UTF-8 text');
   const bom = full.startsWith(BOM) ? BOM : '';
@@ -97,6 +95,11 @@ function parse(bytes: Buffer): { bom: string; text: string; root: Json; permissi
     // The parser's own message can quote the file, so it is dropped.
     throw new EditError('it is not valid JSON');
   }
+  return { bom, text, root };
+}
+
+function parse(bytes: Buffer): { bom: string; text: string; root: Json; permissions: Json } {
+  const { bom, text, root } = parseRoot(bytes);
   const permissions = isObject(root) ? root.permissions : undefined;
   if (!isObject(root) || !isObject(permissions) || !Array.isArray(permissions.allow)) {
     throw new EditError('it has no list of allow rules');
@@ -203,6 +206,66 @@ export function editSettings(bytes: Buffer, actions: Map<string, Action>): Buffe
     } else expected.push([key, key === 'ask' ? askAfter : value]);
   }
   root.permissions = Object.fromEntries(expected);
+  let same = false;
+  try {
+    same = JSON.stringify(JSON.parse(result)) === JSON.stringify(root);
+  } catch {}
+  if (!same) throw new EditError('the edit could not be verified');
+  return Buffer.from(bom + result, 'utf8');
+}
+
+/** Adds deny rules at the end of the list, leaving every other byte alone. */
+export function addDenyRules(bytes: Buffer, rules: string[]): Buffer {
+  const { bom, text, root } = parseRoot(bytes);
+  if (!isObject(root)) throw new EditError('it is not a settings object');
+  const hasPermissions = Object.hasOwn(root, 'permissions');
+  const permissions = hasPermissions ? root.permissions : {};
+  if (!isObject(permissions)) throw new EditError('its "permissions" setting is not an object');
+  const hasDeny = Object.hasOwn(permissions, 'deny');
+  const before = hasDeny ? permissions.deny : [];
+  if (!Array.isArray(before)) throw new EditError('its "deny" setting is not a list');
+  const added = [...new Set(rules)].filter((rule) => !before.includes(rule));
+  if (!added.length) return bytes;
+
+  const start = skipSpace(text, 0);
+  const whole = { start, end: skipValue(text, start) };
+  const top = members(text, whole);
+  const block = only(top, 'permissions');
+  const list = block && only(members(text, block.value), 'deny');
+
+  const line = text.includes('\r\n') ? '\r\n' : '\n';
+  const oneLine = !text.trim().includes('\n') && top.length > 0;
+  const unit = /^\s*\n([ \t]+)$/.exec(text.slice(start + 1, top[0]?.key.start ?? 0))?.[1] ?? '  ';
+  const row = (depth: number) => (oneLine ? '' : line + unit.repeat(depth));
+  const values = added.map((rule) => JSON.stringify(rule));
+  const array = `[${row(3)}${values.join(`,${row(3) || ' '}`)}${row(2)}]`;
+
+  /** Adds items at the end of an object or array that sits `depth` levels deep. */
+  const append = (span: Span, items: Span[], depth: number, extra: string[]) => {
+    const first = items[0];
+    const last = items.at(-1);
+    if (!first || !last) {
+      const body = extra.join(`,${row(depth + 1) || ' '}`);
+      const inner = row(depth + 1) + body + row(depth);
+      return text.slice(0, span.start + 1) + inner + text.slice(span.end - 1);
+    }
+    const lead = text.slice(span.start + 1, first.start);
+    const gap = `,${lead.includes('\n') ? lead : ' '}`;
+    return text.slice(0, last.end) + extra.map((e) => gap + e).join('') + text.slice(last.end);
+  };
+  const spans = (object: Span) =>
+    members(text, object).map(({ key, value }) => ({ start: key.start, end: value.end }));
+
+  let result: string;
+  if (list) result = append(list.value, elements(text, list.value), 2, values);
+  else if (block) result = append(block.value, spans(block.value), 1, [`"deny": ${array}`]);
+  else {
+    const value = `"permissions": {${row(2)}"deny": ${array}${row(1)}}`;
+    result = append(whole, spans(whole), 0, [value]);
+  }
+
+  // Build the expected value separately, then require an exact match.
+  root.permissions = { ...permissions, deny: [...before, ...added] };
   let same = false;
   try {
     same = JSON.stringify(JSON.parse(result)) === JSON.stringify(root);

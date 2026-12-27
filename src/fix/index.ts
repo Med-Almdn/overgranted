@@ -1,7 +1,7 @@
 import { constants } from 'node:fs';
-import { access, realpath, stat } from 'node:fs/promises';
+import { access, realpath, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
-import { allowsAnyCommand, isCovered, parseRule } from '../assess/risks.js';
+import { isCovered } from '../assess/risks.js';
 import type {
   Assessment,
   Collected,
@@ -19,7 +19,7 @@ import {
   openBackups,
   readBackup,
 } from './backup.js';
-import { allowRules, EditError, editSettings } from './edit.js';
+import { type Action, addDenyRules, allowRules, EditError, editSettings } from './edit.js';
 import {
   ChangedError,
   DamagedError,
@@ -33,8 +33,6 @@ import {
   show,
 } from './files.js';
 
-type Action = FixChange['action'];
-
 /** Extra text for the preview only. */
 interface NotedChange extends FixChange {
   note?: string;
@@ -45,7 +43,11 @@ interface NotedChange extends FixChange {
 const realOrSame = (file: string) => realpath(file).catch(() => file);
 
 /** Reads the settings files but writes nothing. */
-export async function planFix(collected: Collected, assessment: Assessment): Promise<FixPlan> {
+export async function planFix(
+  collected: Collected,
+  assessment: Assessment,
+  userFile?: string,
+): Promise<FixPlan> {
   const plan: FixPlan = { changes: [], hashes: {}, skipped: [] };
   const skip = (raw: string, reason: string) => plan.skipped.push({ raw, reason });
 
@@ -112,7 +114,80 @@ export async function planFix(collected: Collected, assessment: Assessment): Pro
     }
   }
   await addNotes(plan.changes, collected);
+  if (userFile) await planDenyRules(plan, assessment, userFile, managed);
+  // The preview lists changes by file, so number them in that order.
+  const order = [...new Set(plan.changes.map(({ file }) => file))];
+  plan.changes.sort((a, b) => order.indexOf(a.file) - order.indexOf(b.file));
   return plan;
+}
+
+const EMPTY_SETTINGS = '{}\n';
+
+/** Offers to block the kinds of sensitive files that Claude has read, for every project. */
+async function planDenyRules(
+  plan: FixPlan,
+  assessment: Assessment,
+  userFile: string,
+  managed: Set<string>,
+): Promise<void> {
+  const changes = assessment.findings.flatMap(({ title, denyRules }): FixChange[] =>
+    denyRules?.length
+      ? [
+          {
+            file: userFile,
+            raw: denyRules.join(', '),
+            action: 'deny',
+            add: denyRules,
+            reason: `${title}. Claude will no longer open or edit these files in any project. Scripts that Claude runs may still read them.`,
+          },
+        ]
+      : [],
+  );
+  if (!changes.length) return;
+  try {
+    if (isNetworkPath(userFile)) throw new EditError('it is on a network drive');
+    const found = await readSettings(userFile).catch(async (error) => {
+      if (errorCode(error) !== 'ENOENT') throw error;
+      // Only when the .claude folder is there, and not for a link that leads nowhere.
+      const folder = await realpath(dirname(userFile));
+      if (isNetworkPath(folder)) throw new EditError('it is on a network drive');
+      return undefined;
+    });
+    if (!found) {
+      plan.create = userFile;
+      plan.hashes[userFile] = sha256(Buffer.from(EMPTY_SETTINGS));
+      plan.changes.push(...changes);
+      return;
+    }
+    const { real, bytes } = found;
+    if (isNetworkPath(real)) throw new EditError('it is on a network drive');
+    if (managed.has(real)) throw new EditError('your organization manages it');
+    if ((await stat(real)).nlink > 1) throw new EditError('it is hard linked to another file');
+    await access(real, constants.W_OK);
+    addDenyRules(
+      bytes,
+      changes.flatMap(({ add }) => add ?? []),
+    );
+    // The same file may already be in the plan under another path.
+    let file = userFile;
+    for (const other of Object.keys(plan.hashes)) {
+      if ((await realOrSame(other)) === real) file = other;
+    }
+    const hash = sha256(bytes);
+    if ((plan.hashes[file] ?? hash) !== hash) throw new EditError('it changed just now');
+    plan.hashes[file] = hash;
+    plan.changes.push(...changes.map((change) => ({ ...change, file })));
+  } catch (error) {
+    const why =
+      error instanceof EditError
+        ? error.message
+        : errorCode(error) === 'ENOENT'
+          ? 'its folder does not exist'
+          : reasonOf(error);
+    for (const { raw } of changes) {
+      plan.skipped.push({ raw, reason: `${show(userFile)} cannot be edited safely: ${why}.` });
+    }
+  }
 }
 
 const ON_NETWORK = 'It is on a network drive, which this tool does not change.';
@@ -133,14 +208,6 @@ async function addNotes(changes: NotedChange[], collected: Collected): Promise<v
     if (sameFile.length > 0 && sameFile.every((r) => r.scope === 'project')) change.shared = true;
 
     if (change.action === 'remove') {
-      // The finding already says what removal does. Only the exception is added here.
-      if (
-        collected.defaultMode === 'bypassPermissions' &&
-        allowsAnyCommand(parseRule(change.raw))
-      ) {
-        change.note =
-          'Permission checks are turned off, so Claude will still not ask until you turn them on.';
-      }
       continue;
     }
     const source = sameFile.find((r) => r.raw === change.raw);
@@ -174,10 +241,18 @@ function cannotChange(rule: Rule, managed: boolean): string | undefined {
 function actionsOf(changes: FixChange[]): Map<string, Action> {
   const actions = new Map<string, Action>();
   for (const { raw, action } of changes) {
+    if (action === 'deny') continue;
     if (action !== 'remove' && action !== 'ask') throw new Error('The plan has an unknown action.');
     if (actions.get(raw) !== 'remove') actions.set(raw, action);
   }
   return actions;
+}
+
+function editAll(bytes: Buffer, changes: FixChange[]): Buffer {
+  const actions = actionsOf(changes);
+  const added = changes.flatMap(({ action, add }) => (action === 'deny' ? (add ?? []) : []));
+  const edited = actions.size ? editSettings(bytes, actions) : bytes;
+  return added.length ? addDenyRules(edited, added) : edited;
 }
 
 /** Plain-text preview, safe to print. Change number 1 is `plan.changes[0]`. */
@@ -187,6 +262,11 @@ export function describePlan(plan: FixPlan): string {
     if (lines.length) lines.push('');
     lines.push(show(file));
     const changes: NotedChange[] = plan.changes.filter((change) => change.file === file);
+    if (file === plan.create) {
+      lines.push(
+        '  This file will be created. If you undo the fix, it stays as an empty settings file.',
+      );
+    }
     if (changes.some((change) => change.shared)) {
       lines.push('  This file is shared with everyone who uses the project.');
     }
@@ -194,11 +274,17 @@ export function describePlan(plan: FixPlan): string {
       const { raw, action, reason, note } = change;
       const number = plan.changes.indexOf(change) + 1;
       const what =
-        action === 'remove' ? `Remove "${show(raw)}"` : `Ask before allowing "${show(raw)}"`;
+        action === 'deny'
+          ? `Block ${(change.add ?? []).map((rule) => `"${show(rule)}"`).join(', ')}`
+          : action === 'remove'
+            ? `Remove "${show(raw)}"`
+            : `Ask before allowing "${show(raw)}"`;
       lines.push(`  ${number}. ${what}. ${show(reason)}${note ? ` ${show(note)}` : ''}`);
     }
   }
-  if (!lines.length) lines.push('There is nothing to change.');
+  if (!lines.length) {
+    lines.push(plan.skipped.length ? 'No change can be made.' : 'There is nothing to change.');
+  }
   if (plan.skipped.length) {
     lines.push('', 'Not changed');
     for (const { raw, reason } of plan.skipped) lines.push(`  - "${show(raw)}". ${show(reason)}`);
@@ -209,6 +295,15 @@ export function describePlan(plan: FixPlan): string {
 /** Returns the backup id. */
 export async function applyFix(plan: FixPlan, options: FixOptions): Promise<string> {
   if (!plan.changes.length) throw new Error('There is nothing to change.');
+
+  const { create } = plan;
+  if (create && plan.changes.some(({ file }) => file === create)) {
+    if (!isSettingsPath(create)) throw new Error('The plan is not valid. Nothing was changed.');
+    // wx fails if the file appeared after the preview.
+    await writeFile(create, EMPTY_SETTINGS, { flag: 'wx', mode: 0o600 }).catch((error) => {
+      throw new Error(`Could not create ${show(create)}: ${reasonOf(error)}. Nothing was changed.`);
+    });
+  }
 
   // Check everything before the first write.
   const ready = [];
@@ -228,7 +323,10 @@ export async function applyFix(plan: FixPlan, options: FixOptions): Promise<stri
     seen.add(real);
     let edited: Buffer;
     try {
-      edited = editSettings(bytes, actionsOf(plan.changes.filter((c) => c.file === file)));
+      edited = editAll(
+        bytes,
+        plan.changes.filter((c) => c.file === file),
+      );
     } catch (error) {
       throw stop(
         `cannot be edited safely: ${error instanceof EditError ? error.message : 'the plan is not valid'}`,

@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { describe, expect, test } from 'vitest';
 import { render } from '../../src/report/index.js';
 import { buildView } from '../../src/report/model.js';
@@ -18,11 +17,13 @@ import {
   used,
 } from './sample.js';
 
-const FORMATS: Format[] = ['terminal', 'html', 'json'];
+const FORMATS: Format[] = ['terminal', 'json'];
 const show = (data: Sample, format: Format) =>
   render(data.collected, data.matched, data.assessment, format);
+/** With every problem explained and every server listed. */
+const full = ({ collected, matched, assessment }: Sample) =>
+  render(collected, matched, assessment, 'terminal', { allProblems: true, allServers: true });
 const json = (data: Sample) => JSON.parse(show(data, 'json'));
-const cardOf = (html: string) => /<svg[\s\S]*<\/svg>/.exec(html)?.[0] ?? '';
 const flat = (text: string) => text.replace(/\s+/g, ' ');
 
 /** Untrusted text in every place that can hold it. */
@@ -74,7 +75,10 @@ describe('all formats', () => {
   });
 
   test.each(FORMATS)('%s states the limits', (format) => {
-    const output = flat(show(clean(), format));
+    if (format === 'terminal') {
+      expect(flat(show(clean(), format))).toContain('Some actions leave no record');
+    }
+    const output = flat(format === 'terminal' ? full(clean()) : show(clean(), format));
     expect(output).toContain('Old sessions may have been deleted');
     expect(output).toContain('without leaving a record');
     expect(output).toContain('WebFetch rule');
@@ -92,7 +96,6 @@ describe('model', () => {
       atLeast: false,
     });
     expect(json(data).rules[1]).toMatchObject({ status: 'used', count: 3, atLeast: true });
-    expect(show(data, 'html')).toContain('at least 3 times');
   });
 
   test('the period runs until now, not until the last call', () => {
@@ -112,38 +115,36 @@ describe('model', () => {
     const data = clean();
     data.collected.history.from = 'not a date';
     expect(show(data, 'terminal')).toContain('in the history that was found');
-    expect(show(data, 'html')).not.toContain('Invalid Date');
+    expect(show(data, 'terminal')).not.toContain('Invalid Date');
   });
 
   test('a server without calls is not described as unused', () => {
     const data = busy();
     data.collected.calls = Array.from({ length: 20 }, () => data.collected.calls[0] as never);
-    for (const output of [show(data, 'terminal'), show(data, 'html')]) {
-      expect(flat(output)).toContain('No calls found in the last 30 days');
-      expect(flat(output)).toContain('so a new one can show no calls');
-    }
+    expect(flat(show(data, 'terminal'))).not.toMatch(
+      /servers?[^.]* unused|servers?[^.]* not used/i,
+    );
+    const output = flat(full(data));
+    expect(output).toContain('No calls found in the last 30 days');
+    expect(output).toContain('so a new one can show no calls');
   });
 
-  test('the terminal shows 20 MCP servers, or all of them when asked', () => {
-    const make = (count: number) =>
-      sample([], [], {
-        servers: Array.from({ length: count }, (_, i) => ({
-          name: `server-${i}-end`,
-          scope: 'user' as const,
-          file: '/x',
-        })),
-      });
+  test('the terminal sums up MCP servers, and lists all of them when asked', () => {
+    const data = sample([], [], {
+      servers: Array.from({ length: 1000 }, (_, i) => ({
+        name: `server-${i}-end`,
+        scope: 'user' as const,
+        file: '/x',
+      })),
+    });
     const listed = (text: string) => new Set(text.match(/server-\d+-end/g)).size;
-    expect(show(make(20), 'terminal')).not.toContain('--servers');
-    const { collected, matched, assessment } = make(1000);
-    const short = render(collected, matched, assessment, 'terminal');
-    expect(listed(short)).toBe(20);
-    expect(short).toContain('and 980 more. List them all with: npx overgranted --servers');
-    const full = render(collected, matched, assessment, 'terminal', { allServers: true });
-    expect(listed(full)).toBe(1000);
-    expect(full).not.toContain('--servers');
-    expect(listed(show(make(1000), 'html'))).toBe(1000);
-    expect(listed(show(make(1000), 'json'))).toBe(1000);
+    const short = show(data, 'terminal');
+    expect(listed(short)).toBe(0);
+    expect(short).toContain('1000 MCP servers configured');
+    expect(short).toContain('npx overgranted --servers');
+    expect(listed(full(data))).toBe(1000);
+    expect(full(data)).not.toContain('--servers');
+    expect(listed(show(data, 'json'))).toBe(1000);
   });
 
   test('odd server names are looked up safely', () => {
@@ -170,14 +171,13 @@ describe('model', () => {
       ],
     );
     expect(json(data).fixable).toBe(0);
-    expect(show(data, 'terminal')).toContain('Set by your organization');
+    expect(full(data)).toContain('Set by your organization');
     expect(show(data, 'terminal')).not.toContain('overgranted fix');
   });
 });
 
 describe('certainty', () => {
-  const visible = (data: Sample) =>
-    (['terminal', 'html'] as const).map((format) => flat(show(data, format)));
+  const visible = (data: Sample) => [flat(show(data, 'terminal')), flat(full(data))];
 
   test('incomplete history is said near the top and nothing is called unused', () => {
     const data = sample(
@@ -199,16 +199,9 @@ describe('certainty', () => {
     expect(report.mcpServers[0]).toMatchObject({ status: 'could-not-tell', count: null });
   });
 
-  test('each rule has its own period', () => {
-    const data = sample([{ ...used(rule('Bash(a)'), 0), since: daysAgo(11.5) }]);
-    expect(show(data, 'html')).toContain('<td>Not used in the last 12 days</td>');
-    expect(json(data).rules[0]).not.toHaveProperty('period');
-  });
-
   test('"could not tell" is explained', () => {
-    for (const output of visible(busy())) {
-      expect(output).toContain('at least 20 recorded actions over 7 days');
-    }
+    expect(flat(full(busy()))).toContain('at least 20 recorded actions over 7 days');
+    expect(show(busy(), 'terminal')).toContain('npx overgranted --problems');
     for (const output of visible(clean())) expect(output).not.toContain('20 recorded actions');
   });
 
@@ -230,11 +223,7 @@ describe('certainty', () => {
       [used(any, 1)],
       [{ ...finding, id, ruleIds: [any.id], suggestion: 'remove' }],
     );
-    for (const output of visible(data)) {
-      expect(output).toContain(
-        'Remove this rule. Claude will then ask before commands your other rules do not cover.',
-      );
-    }
+    expect(flat(full(data))).toContain('Remove this rule. Narrower rules you have keep working.');
   });
 });
 
@@ -246,7 +235,7 @@ describe('terminal', () => {
     ['many', many],
     ['wide characters', () => hostile('設定'.repeat(60))],
   ])('%s fits in 80 columns', (_name, make) => {
-    for (const line of show(make(), 'terminal').split('\n')) {
+    for (const line of `${show(make(), 'terminal')}${full(make())}`.split('\n')) {
       expect(cells(line)).toBeLessThanOrEqual(80);
     }
   });
@@ -258,13 +247,53 @@ describe('terminal', () => {
     expect(output.indexOf('MEDIUM')).toBeLessThan(output.indexOf('LOW'));
   });
 
-  test('ends with the fix command only when something is fixable', () => {
-    expect(show(busy(), 'terminal').trimEnd().endsWith('npx overgranted fix')).toBe(true);
+  test('offers the fix command only when something is fixable', () => {
+    expect(show(busy(), 'terminal')).toContain('npx overgranted fix');
     expect(show(clean(), 'terminal')).not.toContain('overgranted fix');
   });
 
-  test('says how many problems are not shown', () => {
-    expect(show(many(), 'terminal')).toContain('14 more problems');
+  test('says how many problems are not shown, and explains all when asked', () => {
+    const data = many();
+    const count = data.assessment.findings.length;
+    const starts = /^ {2}(?:HIGH|MEDIUM|LOW) /gm;
+    const short = show(data, 'terminal');
+    expect(short.match(starts)).toHaveLength(10);
+    expect(short).toContain(`and ${count - 10} more problems`);
+    expect(full(data).match(starts)).toHaveLength(count);
+    expect(full(data)).not.toMatch(/more problem|--problems/);
+  });
+
+  test('gives each problem one line with the rule or file next to it', () => {
+    const rules = [rule('Bash(rm *)'), rule('Bash(a)'), rule('Bash(b)')];
+    const base = { severity: 'medium', reason: 'Because.', points: 5 } as const;
+    const data = sample(
+      rules.map((item) => used(item, 1)),
+      [
+        { ...base, id: 'risky-1', title: 'Can delete files: Bash(rm *)', ruleIds: ['r0'] },
+        { ...base, id: 'unused-rules', title: '2 others', ruleIds: [] },
+        {
+          ...base,
+          id: 'sensitive-read-env',
+          title: 'Claude read an environment file (.env) 7 times',
+          ruleIds: [],
+          denyRules: ['Read(//**/.env)'],
+        },
+      ],
+    );
+    const [first, second] = data.assessment.findings;
+    if (first) first.ruleIds = [rules[0]?.id ?? ''];
+    if (second) second.ruleIds = [rules[1]?.id ?? '', rules[2]?.id ?? ''];
+    const output = show(data, 'terminal');
+    expect(output).toContain('3 problems: 3 medium');
+    expect(output).toMatch(/-5 {2}Can delete files +Bash\(rm \*\)$/m);
+    expect(output).toMatch(/-5 {2}2 others +Bash\(a\) \+1$/m);
+    expect(output).toMatch(/-5 {2}Claude read an environment file 7 times +\.env$/m);
+    expect(output).not.toContain('Because.');
+    expect(full(data)).toContain('Because.');
+  });
+
+  test('a clean report is short', () => {
+    expect(show(clean(), 'terminal').split('\n').length).toBeLessThan(15);
   });
 
   test('color changes only the color', () => {
@@ -332,67 +361,14 @@ describe('json', () => {
   });
 });
 
-describe('html', () => {
-  test('escapes untrusted text', () => {
-    const html = show(hostile(`"><img src=x onerror='alert(1)'></script><script>&`), 'html');
-    expect(html).not.toContain('<img');
-    expect(html.match(/<script/g)).toHaveLength(1);
-    expect(html.match(/<\/script/g)).toHaveLength(1);
-    expect(html).toContain('&lt;img src=x onerror=&#39;alert(1)&#39;&gt;');
-  });
-
-  test('the policy allows exactly the inline style and script', () => {
-    const html = show(busy(), 'html');
-    const csp = /Content-Security-Policy" content="([^"]*)"/.exec(html)?.[1] ?? '';
-    const sha = (text = '') => `'sha256-${createHash('sha256').update(text).digest('base64')}'`;
-    expect(csp).toContain("default-src 'none'");
-    expect(csp).toContain(`script-src ${sha(/<script>([\s\S]*?)<\/script>/.exec(html)?.[1])};`);
-    expect(csp).toContain(`style-src ${sha(/<style>([\s\S]*?)<\/style>/.exec(html)?.[1])};`);
-    expect(csp).not.toContain('unsafe');
-    expect(html).not.toMatch(/ style="| on[a-z]+="/);
-  });
-
-  test('has the mark the CLI looks for near the start', () => {
-    const mark = '<meta name="generator" content="overgranted">';
-    expect(show(busy(), 'html').slice(0, 4000)).toContain(mark);
-  });
-
-  test('loads nothing from outside', () => {
-    const html = show(clean(), 'html').replace('xmlns="http://www.w3.org/2000/svg"', '');
-    expect(html).not.toMatch(/https?:|url\(|@import|src="/);
-  });
-
-  test('the card has only the grade, score, counts and tool name', () => {
-    const card = cardOf(show(busy(), 'html'));
-    const texts = [...card.matchAll(/<text[^>]*>([^<]*)<\/text>/g)].map((found) => found[1]);
-    expect(texts).toEqual([
-      'overgranted',
-      'Claude Code permissions',
-      'F',
-      '31 out of 100',
-      '15',
-      'permissions allowed',
-      '2+',
-      'used in the last 30 days',
-      '5',
-      'problems found',
-      'A',
-      'B',
-      'C',
-      'D',
-      'F',
-    ]);
-    expect(card).toContain('viewBox="0 0 1200 630"');
-    expect(cardOf(show(hostile('private-name'), 'html'))).not.toContain('private-name');
-  });
-
+describe('details', () => {
   test('the wrong-folder warning comes before the problems', () => {
     const warning = "Run this in the project's main folder: /work/shop.";
     const report = { ...busy() };
     report.collected = { ...report.collected, warnings: [warning] };
     const text = show(report, 'terminal').replace(/\s+/g, ' ');
     expect(text.indexOf(warning)).toBeGreaterThan(-1);
-    expect(text.indexOf(warning)).toBeLessThan(text.indexOf('Problems'));
+    expect(text.indexOf(warning)).toBeLessThan(text.indexOf('HIGH'));
   });
 
   test('sensitive reads list projects and dates, safely', () => {
@@ -418,30 +394,13 @@ describe('html', () => {
         },
       ],
     );
-    expect(flat(show(data, 'terminal'))).toContain('shop<b>: 6 times, 1 Dec 2026 to 5 Dec 2026');
-    const html = show(data, 'html');
-    expect(html).toContain('<li>shop&lt;b&gt;: 6 times, 1 Dec 2026 to 5 Dec 2026</li>');
-    expect(html).toContain('<li>api: 1 time, date unknown</li>');
-    expect(cardOf(html)).not.toContain('shop');
+    expect(flat(full(data))).toContain('shop<b>: 6 times, 1 Dec 2026 to 5 Dec 2026');
+    expect(flat(full(data))).toContain('api: 1 time, date unknown');
     expect(json(data).findings[0].places[1]).toEqual({
       project: 'api',
       count: 1,
       from: null,
       to: null,
     });
-  });
-
-  test('the card never shows unknown use as zero', () => {
-    const card = cardOf(show(sample([unsure(rule('Bash(ls)'))]), 'html'));
-    expect(card).toContain('used: not enough history');
-    expect(card).toContain('>?<');
-  });
-
-  test('has one h1, table headers and a title and description', () => {
-    const html = show(busy(), 'html');
-    expect(html.match(/<h1/g)).toHaveLength(1);
-    expect(html.match(/<th scope="col">/g)).toHaveLength(4);
-    expect(html).toMatch(/<title>[^<]+<\/title>/);
-    expect(html).toMatch(/<meta name="description" content="[^"]+">/);
   });
 });

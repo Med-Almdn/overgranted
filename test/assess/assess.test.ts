@@ -63,21 +63,50 @@ describe('grade', () => {
   });
 
   it.each([
-    [1, 'A', 90],
-    [2, 'B', 80],
-    [3, 'C', 70],
-    [4, 'C', 70],
+    [1, 'B', 89],
+    [2, 'C', 79],
+    [3, 'D', 69],
+    [4, 'D', 69],
   ])('%i unused risky rules give %s', (n, grade, score) => {
-    const rules = Array.from({ length: n }, (_, i) => `Bash(rm -rf dir${i})`);
+    const rules = Array.from({ length: n }, (_, i) => `Bash(rm -rf dir${i}/*)`);
     expect(run(rules)).toMatchObject({ grade, score });
   });
 
-  it('gives D and F', () => {
-    expect(run([], [HARMLESS], { defaultMode: 'bypassPermissions' })).toMatchObject({
-      grade: 'D',
-      score: 60,
-    });
+  it.each([
+    ['bypassPermissions', [], 'F'],
+    ['default', ['Bash(*)'], 'D'],
+    ['default', ['Bash(python *)'], 'C'],
+    ['default', ['Edit(~/**)'], 'C'],
+    ['default', ['Bash(curl *)'], 'B'],
+    ['default', ['WebFetch'], 'B'],
+  ])('in mode %s, %j alone gives %s, used or not', (defaultMode, raws, grade) => {
+    expect(run(raws, [HARMLESS], { defaultMode }).grade).toBe(grade);
+    const used = raws.map((raw) => ({ raw, count: 9 }));
+    expect(run(used, [HARMLESS], { defaultMode }).grade).toBe(grade);
+  });
+
+  it('is mild for exact commands and past reads', () => {
+    const exact = run(['Bash(rm -rf dist)', 'Bash(git push --force origin dev)', 'Bash(ls)']);
+    expect(exact).toMatchObject({ grade: 'A', score: 95 });
+    expect(exact.findings.every(({ severity }) => severity === 'low')).toBe(true);
+    expect(run([], [bash('cat .env')])).toMatchObject({ score: 95, grade: 'A' });
+  });
+
+  it('gives F for the worst rules together', () => {
     expect(run(['Bash(*)', `Bash(x --token ${FAKE_SECRET})`]).grade).toBe('F');
+  });
+
+  it('is not given when a settings file could not be read', () => {
+    expect(run([], [HARMLESS], { settingsIncomplete: true }).grade).toBe('?');
+  });
+
+  it('counts recent sessions with permission checks off', () => {
+    const bypassSessions = ['2026-11-01T00:00:00Z', '2026-12-20T00:00:00Z', '2026-12-21T00:00:00Z'];
+    const result = run([], [HARMLESS], { bypassSessions });
+    expect(result).toMatchObject({ grade: 'B', score: 89 });
+    expect(result.findings[0]?.title).toBe('2 sessions ran with permission checks off');
+    const old = { bypassSessions: bypassSessions.slice(0, 1) };
+    expect(run([], [HARMLESS], old).findings).toEqual([]);
   });
 
   it('stops at 0 and the points still add up', () => {
@@ -102,17 +131,17 @@ describe('grade', () => {
 
 describe('any command', () => {
   it.each(['Bash', 'Bash(*)', 'Bash(:*)', 'Bash( * )', 'PowerShell', 'PowerShell(*)'])(
-    '%s in use costs 30 and suggests removing',
+    '%s in use costs 35 and suggests removing',
     (raw) => {
       const result = run([{ raw, count: 3 }]);
-      expect(result.score).toBe(70);
+      expect(result.score).toBe(65);
       expect(get(result, 'any-command')).toMatchObject({ suggestion: 'remove', ruleIds: ['r0'] });
     },
   );
 
   it('is charged once for several rules', () => {
     const result = run([{ raw: 'Bash', count: 1 }, 'PowerShell(*)']);
-    expect(result.score).toBe(70);
+    expect(result.score).toBe(65);
     expect(get(result, 'any-command-unused')).toMatchObject({ suggestion: 'remove', points: 0 });
   });
 });
@@ -177,7 +206,7 @@ describe('risky rules', () => {
     ['Bash(git push *)', 'force push'],
     ['Bash(git *)', 'force push'],
     ['Bash(npm publish)', 'publish'],
-    ['Bash(npm *)', 'publish'],
+    ['Bash(npm *)', 'almost any'],
     ['Bash(gh release create *)', 'publish'],
     ['Bash(npx vercel deploy)', 'deploy'],
     ['Bash(terraform apply *)', 'deploy'],
@@ -216,6 +245,27 @@ describe('risky rules', () => {
     ['mcp__vault__get_secret', 'passwords'],
     ['mcp__slack', 'send'],
     ['mcp__stripe__*', 'payments'],
+    ...['npx tsx *', 'tsx *', 'docker *', 'docker run *', 'docker compose *', 'go run *'].map(
+      (command) => [`Bash(${command})`, 'almost any'],
+    ),
+    ['Bash(find . -exec *)', 'almost any'],
+    ['Bash(git -C *)', 'force push'],
+    ['Bash(gh pr *)', 'merge'],
+    ['Bash(gh pr merge *)', 'merge'],
+    ['Bash(scp *)', 'other computers'],
+    ['Bash(printenv)', 'passwords'],
+    ['Bash(printenv API_KEY)', 'passwords'],
+    ['WebFetch', 'send data'],
+    ['WebFetch(domain:*)', 'send data'],
+    ['Edit(~/.claude/**)', 'startup files'],
+    ['Edit(~/.bashrc)', 'startup files'],
+    ['mcp__github', 'delete'],
+    ['mcp__github__merge_pull_request', 'merge'],
+    ['mcp__desktop-commander__*', 'almost any'],
+    ['mcp__desktop-commander__start_process', 'almost any'],
+    ['mcp__playwright__*', 'web browser'],
+    ['mcp__playwright__browser_run_code', 'web browser'],
+    ['mcp__filesystem__*', 'change files'],
   ])('%s', (raw, words) => {
     expect(risk(raw)).toContain(words);
   });
@@ -239,38 +289,46 @@ describe('risky rules', () => {
     'Edit(*)',
     'Edit(/**)',
     'Edit(//c/work/shop/**)',
-    'WebFetch',
     'WebSearch',
+    'Bash(command -v *)',
+    'Bash(chmod 755 script.sh)',
+    'Bash(printenv PATH)',
+    'Bash(git -C * status)',
+    'Bash(docker ps *)',
+    'Bash(gh pr view *)',
+    'Edit(~/.claude/skills/**)',
+    'mcp__design__get_design_tokens',
+    'mcp__ai__count_tokens',
+    'mcp__playwright__browser_click',
     'Bash(curl https://api.example.com/*)',
     'Bash(curl http://localhost:3000)',
     'WebFetch(domain:example.com)',
     'mcp__github__list_issues',
     'mcp__mail__search_emails',
     'mcp__vercel__list_deployments',
-    'mcp__github',
   ])('%s is not risky', (raw) => {
     expect(risk(raw)).toBeUndefined();
   });
 
-  it('cost 10 when unused, with the history length in the reason', () => {
+  it('cost 11 when unused, with the history length in the reason', () => {
     const finding = get(run(['Bash(rm *)']), 'risky-1');
-    expect(finding).toMatchObject({ points: 10, suggestion: 'remove', severity: 'medium' });
+    expect(finding).toMatchObject({ points: 11, suggestion: 'remove', severity: 'medium' });
     expect(finding?.reason).toContain('not used in the last 30 days');
   });
 
-  it('cost half when used, and only broad ones are listed', () => {
+  it('cost the same when used, and only broad ones are listed', () => {
     const result = run([
       { raw: 'Bash(rm *)', count: 2 },
       { raw: 'Bash(rm a.txt)', count: 2 },
     ]);
-    expect(result.score).toBe(95);
+    expect(result.score).toBe(89);
     expect(result.findings).toHaveLength(1);
-    expect(result.findings[0]).toMatchObject({ suggestion: 'remove', ruleIds: ['r0'], points: 5 });
+    expect(result.findings[0]).toMatchObject({ suggestion: 'remove', ruleIds: ['r0'], points: 11 });
   });
 
   it('are one finding when the same rule is in two files', () => {
     const result = run(['Bash(rm *)', { raw: 'Bash(rm *)', file: '/other.json' }]);
-    expect(result.score).toBe(90);
+    expect(result.score).toBe(89);
     expect(result.findings[0]?.ruleIds).toEqual(['r0', 'r1']);
   });
 
@@ -321,18 +379,18 @@ describe('risky rules', () => {
 
   it('still count when an MCP guard only covers one parameter', () => {
     const guard: Entry = { raw: 'mcp__stripe__create_refund(currency:usd)', decision: 'deny' };
-    expect(run(['mcp__stripe__create_refund', guard]).score).toBe(90);
+    expect(run(['mcp__stripe__create_refund', guard]).score).toBe(89);
   });
 
   it('still count when the deny rule is narrower or belongs to another project', () => {
-    expect(run(['Bash(rm *)', { raw: 'Bash(rm -rf *)', decision: 'deny' }]).score).toBe(90);
+    expect(run(['Bash(rm *)', { raw: 'Bash(rm -rf *)', decision: 'deny' }]).score).toBe(89);
     const other: Entry = {
       raw: 'Bash(rm *)',
       decision: 'deny',
       scope: 'project',
       file: '/b/.claude/s',
     };
-    expect(run(['Bash(rm *)', other]).score).toBe(90);
+    expect(run(['Bash(rm *)', other]).score).toBe(89);
   });
 });
 
@@ -434,6 +492,68 @@ describe('sensitive files', () => {
     ]);
   });
 
+  it('suggest deny rules, and cost nothing once those exist', () => {
+    const calls = [bash('cat .env')];
+    const withDeny = (raws: string[], scope: Rule['scope'] = 'user') =>
+      run([], calls, {
+        rules: raws.map((raw, i) => ({
+          id: `d${i}`,
+          raw,
+          decision: 'deny',
+          scope,
+          file: '/h/.claude/settings.json',
+        })),
+      });
+    const wanted = run([], calls).findings[0]?.denyRules ?? [];
+    // Without // a rule in user settings covers only the current folder.
+    expect(wanted).toEqual(['Read(//**/.env)']);
+    expect(withDeny(['Read(**/.env)']).findings[0]).toMatchObject({ points: 5, denyRules: wanted });
+    expect(withDeny(wanted, 'project').score).toBe(95);
+    for (const wider of ['Read', 'Read(//**)', 'Read(//**/.env*)', 'Read(//**/*.env)']) {
+      expect(withDeny([wider]).score).toBe(100);
+    }
+    expect(withDeny(['Read(//**/.env.*)']).score).toBe(95);
+    const all = withDeny(wanted);
+    expect(all).toMatchObject({ score: 100, grade: 'A' });
+    expect(all.findings[0]).toMatchObject({ severity: 'low', points: 0 });
+    expect(all.findings[0]?.denyRules).toBeUndefined();
+  });
+
+  it.each([
+    ['/w/.env.staging', '.env.staging'],
+    ['/w/prod.env', 'prod.env'],
+    ['/w/keys/server.p12', 'server.p12'],
+    ['/w/my-service-account.json', 'my-service-account.json'],
+    ['C:\\Users\\me\\.docker\\config.json', '.docker/config.json'],
+    ['/h/.config/gh/hosts.yml', 'gh/hosts.yml'],
+    ['/h/.kube/config', '.kube/config'],
+    ['/h/.aws/credentials', '.aws/**'],
+    ['/h/.ssh/config', '.ssh/**'],
+  ])('reading %s suggests blocking %s, and that is enough', (path, rule) => {
+    const calls = [call('Read', { file_path: path })];
+    const [finding] = run([], calls).findings;
+    expect(finding?.denyRules).toEqual([`Read(//**/${rule})`]);
+    const entry: Entry = { raw: `Read(//**/${rule})`, decision: 'deny' };
+    expect(run([entry], calls).score).toBe(100);
+  });
+
+  it('never put odd text from the history into a rule', () => {
+    for (const path of [
+      '/w/x)","Bash(*).env',
+      `/w/${FAKE_SECRET}.env`,
+      '/w/.env*',
+      '/w/a\nb.env',
+    ]) {
+      const rules = run([], [call('Read', { file_path: path })]).findings[0]?.denyRules ?? [];
+      expect(rules).toContain('Read(//**/.env)');
+      for (const rule of rules) expect(rule).toMatch(/^Read\(\/\/\*\*\/[\w.*]+\)$/);
+    }
+  });
+
+  it('ignore reads that were refused', () => {
+    expect(run([], [{ ...bash('cat .env'), refused: true }]).findings).toEqual([]);
+  });
+
   it('ignores unexpected input', () => {
     expect(run([], [call('Read', { file_path: 5 }), call('Bash', {})]).score).toBe(100);
   });
@@ -444,10 +564,10 @@ describe('suggestions', () => {
 
   it('removes broad rules in use, because Claude then asks anyway', () => {
     const wide = { raw: 'Bash(git push *)', count: 2 };
-    expect(first([wide])).toMatchObject({ suggestion: 'remove', points: 5 });
+    expect(first([wide])).toMatchObject({ suggestion: 'remove', points: 11 });
     expect(first([wide])?.reason).toContain('Claude asks first');
     const both = first([wide, { raw: 'Bash(git push origin dev)', count: 1 }]);
-    expect(both).toMatchObject({ suggestion: 'remove', points: 5 });
+    expect(both).toMatchObject({ suggestion: 'remove', points: 11 });
     expect(both?.reason).toContain('narrower rules keep working');
     expect(first([{ raw: 'mcp__mail__send_message', count: 1 }])?.suggestion).toBe('remove');
   });

@@ -29,7 +29,7 @@ The code follows the data:
 | `src/collect` | Read settings and history |
 | `src/match` | Compare rules with past tool calls |
 | `src/assess` | Find risks, hide secrets, grade |
-| `src/report` | Terminal, HTML and JSON output |
+| `src/report` | Terminal and JSON output |
 | `src/fix` | Preview, apply and undo |
 
 ## Rules

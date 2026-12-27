@@ -10,12 +10,11 @@ Fixes go into the latest version.
 
 ## What counts
 
-- A secret appears in a report, an error message or the share card
-- The share card shows a rule, command, path or project name
+- A secret appears in a report or an error message
 - `fix` adds access or edits a file it should not
 - `fix` or `undo` changes something without a yes
 - `undo` restores the wrong content or writes to the wrong place
-- Text from settings or history runs as code in the HTML report, or controls the terminal
+- Text from settings or history controls the terminal
 - The tool contacts the network
 
 Secrets are hidden by pattern, so some formats will be missed. A report with a made-up example of a missed format is welcome. Text that is hidden but not reported as a secret is expected.
