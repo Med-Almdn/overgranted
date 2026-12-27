@@ -15,7 +15,8 @@ Fixes go into the latest version.
 - `fix` or `undo` changes something without a yes
 - `undo` restores the wrong content or writes to the wrong place
 - Text from settings or history controls the terminal
-- The tool contacts the network
+- The tool sends anything without a yes, or sends more than the summary it shows
+- Someone other than the author can read the results in the inbox
 
 Secrets are hidden by pattern, so some formats will be missed. A report with a made-up example of a missed format is welcome. Text that is hidden but not reported as a secret is expected.
 
@@ -25,4 +26,4 @@ Secrets are hidden by pattern, so some formats will be missed. A report with a m
 - A rule that is wrongly called used or unused
 - A grade you disagree with
 
-The [limits in the README](README.md#limits) are known. For problems in Claude Code itself, contact Anthropic.
+The [open problems in the README](README.md#help-make-it-better) are known. For problems in Claude Code itself, contact Anthropic.

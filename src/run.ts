@@ -1,4 +1,4 @@
-import { readFile } from 'node:fs/promises';
+import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { assess } from './assess/index.js';
@@ -6,6 +6,7 @@ import { redact } from './assess/redact.js';
 import { collect } from './collect/index.js';
 import { applyFix, describePlan, planFix, planUndo, undo } from './fix/index.js';
 import { match } from './match/index.js';
+import { renderFeedback } from './report/feedback.js';
 import { render } from './report/index.js';
 import { stripControl } from './shared/sanitize.js';
 import type { Assessment } from './types.js';
@@ -22,6 +23,8 @@ export interface Io {
   progress?: (text: string) => void;
   /** Undefined when no person is there to answer. */
   ask?: (question: string) => Promise<string>;
+  /** Sends the summary to the author. Undefined when there is no inbox. */
+  send?: (text: string) => Promise<boolean>;
 }
 
 export const HELP = `overgranted: see what your AI agent can do, what it actually did, and what to lock down.
@@ -31,6 +34,7 @@ Usage
   overgranted --json          Print the report as JSON.
   overgranted fix             Preview safer settings, then choose which to apply.
   overgranted undo            Show what the last fix changed, then ask before restoring it.
+  overgranted feedback        Show a short summary and choose whether to send it to the author.
 
 Options
   --all       Include every project found in your history.
@@ -42,7 +46,7 @@ Options
   --version   Show the version.
 
 It works offline. It reads Claude Code settings, session history and the names of
-your MCP servers.`;
+your MCP servers. It sends a summary to the author only if you say yes.`;
 
 const show = (text: string) => redact(stripControl(text));
 
@@ -121,6 +125,56 @@ function needsWork({ grade, findings }: Assessment): boolean {
   );
 }
 
+const LINE = '-'.repeat(60);
+const FEEDBACK_INTRO = `This summary has your system, grade, counts and problem types. It leaves out your
+rules, commands, file names, project names and server names.`;
+const SHARE_INTRO = `Help make overgranted better? You can send the author a summary of this result:
+your system, grade, counts and problem types. It leaves out your rules, commands,
+file names, project names and server names.`;
+const COPY_IT = `You can copy the text between the lines and send it to the person who asked you to
+try overgranted, or paste it into a public issue:
+https://github.com/Med-Almdn/overgranted/issues/new`;
+
+const VPN_HINT =
+  'If you use a VPN, it may cover only your browser. Turn on its TUN or global mode and try again.';
+
+const boxed = (text: string) => `\n${LINE}\n${text}\n${LINE}\n`;
+const isYes = (answer: string) => /^y(?:es)?$/i.test(answer.trim());
+
+async function deliver(io: Io, send: NonNullable<Io['send']>, summary: string): Promise<boolean> {
+  io.progress?.('Sending...');
+  const sent = await send(summary);
+  io.progress?.('');
+  if (sent) io.out('Sent. Thank you!');
+  return sent;
+}
+
+/** Asks one time only, after the first report that a person sees. */
+async function offerToShare(io: Io, summary: string): Promise<void> {
+  const { ask, send } = io;
+  if (!ask || !send) return;
+  const folder = join(io.home, '.overgranted');
+  const marker = join(folder, 'asked-to-share');
+  if (await stat(marker).catch(() => undefined)) return;
+
+  io.out(`\n${SHARE_INTRO}`);
+  let answer = await ask('Send it? [y/N, or s to see it first] ');
+  if (/^s(?:ee)?$/i.test(answer.trim())) {
+    io.out(boxed(summary));
+    answer = await ask('Send it? [y/N] ');
+  }
+  // Without this file the question comes back next time, which is harmless.
+  await mkdir(folder, { recursive: true, mode: 0o700 })
+    .then(() => writeFile(marker, 'overgranted asked once whether to share a summary.\n'))
+    .catch(() => undefined);
+  if (!isYes(answer)) {
+    io.out('Nothing was sent. You will not be asked again.');
+  } else if (!(await deliver(io, send, summary))) {
+    io.err(`It could not be sent. ${VPN_HINT}`);
+    io.err('To try again or copy the text, run: npx overgranted feedback');
+  }
+}
+
 const NO_TERMINAL = 'Nothing was changed. Run this in a terminal so you can answer.';
 
 async function main(argv: string[], io: Io): Promise<number> {
@@ -135,7 +189,7 @@ async function main(argv: string[], io: Io): Promise<number> {
   }
 
   const first = positionals[0];
-  const command = first === 'fix' || first === 'undo' ? first : 'report';
+  const command = first === 'fix' || first === 'undo' || first === 'feedback' ? first : 'report';
   const extra = positionals.slice(command === 'report' ? 0 : 1);
   if (extra.length > 0) throw new UsageError(`Unknown argument: ${extra[0]}`);
   if (command !== 'report' && values.json) {
@@ -165,7 +219,7 @@ async function main(argv: string[], io: Io): Promise<number> {
       io.err(NO_TERMINAL);
       return 1;
     }
-    if (!/^y(?:es)?$/i.test((await io.ask('Restore these files? [y/N] ')).trim())) {
+    if (!isYes(await io.ask('Restore these files? [y/N] '))) {
       io.out('Nothing was changed.');
       return 0;
     }
@@ -208,7 +262,28 @@ async function main(argv: string[], io: Io): Promise<number> {
     const format = values.json ? 'json' : 'terminal';
     const options = { allServers: values.servers, allProblems: values.problems };
     io.out(render(collected, matched, assessment, format, options));
+    if (!values.json && !values.check) {
+      await offerToShare(io, renderFeedback(collected, matched, assessment, await version()));
+    }
     return values.check && needsWork(assessment) ? CHECK_FAILED : 0;
+  }
+
+  if (command === 'feedback') {
+    const summary = renderFeedback(collected, matched, assessment, await version());
+    io.out(FEEDBACK_INTRO);
+    io.out(boxed(summary));
+    if (io.ask && io.send) {
+      if (!isYes(await io.ask('Send this text to the author? [y/N] '))) {
+        io.out('Nothing was sent.');
+        return 0;
+      }
+      if (await deliver(io, io.send, summary)) return 0;
+      io.err(`It could not be sent. ${VPN_HINT}`);
+      io.out(COPY_IT);
+      return 1;
+    }
+    io.out(`Nothing was sent. ${COPY_IT}`);
+    return 0;
   }
 
   const plan = await planFix(collected, assessment, join(io.home, '.claude', 'settings.json'));

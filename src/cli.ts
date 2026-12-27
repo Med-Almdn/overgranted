@@ -2,6 +2,7 @@
 import { homedir } from 'node:os';
 import { createInterface } from 'node:readline/promises';
 import { run } from './run.js';
+import { INBOX_URL, sendSummary } from './send.js';
 
 async function ask(question: string): Promise<string> {
   const prompt = createInterface({ input: process.stdin, output: process.stdout });
@@ -24,4 +25,5 @@ process.exitCode = await run(process.argv.slice(2), {
   err: (text) => console.error(text),
   progress: process.stderr.isTTY ? (text) => process.stderr.write(`\r\u001b[2K${text}`) : undefined,
   ask: process.stdin.isTTY && process.stdout.isTTY ? ask : undefined,
+  send: INBOX_URL ? sendSummary : undefined,
 });

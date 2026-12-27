@@ -1,0 +1,13 @@
+name = "overgranted-inbox"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+workers_dev = true
+preview_urls = false
+
+[observability]
+enabled = false
+
+[[d1_databases]]
+binding = "DB"
+database_name = "overgranted-inbox"
+database_id = "ae7a6ec7-7699-430a-8d3d-35fc0af276f4"

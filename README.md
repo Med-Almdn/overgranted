@@ -1,12 +1,12 @@
-<p align="center"><img src="docs/logo.svg" width="264" alt="A key with two green teeth and three extra orange ones"></p>
+<p align="center"><img src="docs/logo.svg" width="140" alt="A letter O with a keyhole inside. A quarter of the ring is green."></p>
 
 <h1 align="center">overgranted</h1>
 
 <p align="center">See what Claude Code can do on your computer, what it actually did, and what to lock down.</p>
 
-<p align="center"><b>Works offline · No runtime dependencies · Changes nothing until you choose</b></p>
+<p align="center"><b>Runs offline · No runtime dependencies · Changes only what you choose</b></p>
 
-<p align="center"><a href="#get-your-first-report">Get started</a> · <a href="#what-the-report-shows">What it shows</a> · <a href="#how-the-grade-works">The grade</a> · <a href="#how-fix-and-undo-keep-you-safe">Fix and undo</a> · <a href="#limits">Limits</a></p>
+<p align="center"><a href="#get-your-first-report">Get started</a> · <a href="#how-it-works">How it works</a> · <a href="#what-the-report-shows">What it shows</a> · <a href="#how-the-grade-works">The grade</a> · <a href="#how-fix-and-undo-keep-you-safe">Fix and undo</a> · <a href="#help-make-it-better">Help make it better</a></p>
 
 <p align="center"><b>English</b> | <a href="README.zh-CN.md">简体中文</a> | <a href="README.fr.md">Français</a></p>
 
@@ -20,7 +20,16 @@ Clicking "always allow" is quick, and Claude Code can save a rule each time. Ove
 
 overgranted compares what you **allowed** with what Claude **really used**, and points out the access you can take back.
 
-In the logo, the green teeth are the access Claude uses. The orange ones are the extra.
+In the logo, the ring is the access Claude has. The green part is what it uses.
+
+## How it works
+
+1. **Reads** your Claude Code settings and past sessions, on your computer.
+2. **Compares** each rule with what Claude really did.
+3. **Grades** the result from A to F and lists the problems, most serious first.
+4. **Fixes** what you choose, after a backup. You can undo it.
+
+It works with Claude Code only for now, on Windows, macOS and Linux.
 
 ## Get your first report
 
@@ -30,7 +39,7 @@ You need [Node.js](https://nodejs.org) 22 or later. Open a terminal in your proj
 npx overgranted
 ```
 
-This prints a report and changes nothing.
+This prints a report and does not change your settings.
 
 <!-- Owner: delete the next paragraph after the first npm release. -->
 Version 0.1.0 is not on npm yet. Until it is, [run it from source](#run-it-from-source).
@@ -43,8 +52,6 @@ npx overgranted undo     # see what will be restored, then choose yes or no
 ```
 
 ## What the report shows
-
-Each time you choose "always allow", Claude Code can save a rule. overgranted compares those rules with the tool calls in your session history. The report has:
 
 - **A grade** from A to F and a score out of 100.
 - **Rule use:** how many allow rules were used, were not used, or are marked "could not tell".
@@ -62,6 +69,9 @@ The score starts at 100 and stops at 0. The first problem of each kind costs the
 |---|---|---|---|---|---|
 | Score | 90 or more | 80 to 89 | 70 to 79 | 60 to 69 | below 60 |
 
+<details>
+<summary><b>See every problem and its points</b></summary>
+
 | Problem | Points lost | Each one after | At most | Grade if it is the only problem |
 |---|---|---|---|---|
 | Permission checks are off (`bypassPermissions` is the default mode) | 45 | | 45 | F |
@@ -74,6 +84,8 @@ The score starts at 100 and stops at 0. The first problem of each kind costs the
 | Claude read a sensitive file, such as `.env` (counted per kind of file) | 5 | 5 | 15 | A |
 | An exact risky command was not used, such as `Bash(rm -rf dist)` | 2 | 2 | 10 | A |
 | Another allow rule was not used | 1 | 1 | 10 | A |
+
+</details>
 
 Past reads stop costing points once your user settings block those files. If a settings file cannot be read, the report shows `?` instead of a grade.
 
@@ -96,6 +108,7 @@ These weights are a judgment call. Read the problems first and treat the grade a
 | `overgranted --json` | Print the report as JSON. |
 | `overgranted fix` | Preview safer settings, then choose which to apply. |
 | `overgranted undo` | Show what the last fix changed, then ask before restoring it. |
+| `overgranted feedback` | Show a short summary and choose whether to send it to the author. |
 
 | Option | What it does |
 |---|---|
@@ -107,13 +120,22 @@ These weights are a judgment call. Read the problems first and treat the grade a
 | `--help`, `-h` | Show the help. |
 | `--version`, `-v` | Show the version. |
 
+<details>
+<summary><b>More about running it: folders, npx, exit codes and JSON</b></summary>
+
 By default the report covers your user settings, the project you are in, and your organization's managed settings file if there is one.
+
+Run it in the project's main folder. Claude Code does not load all project settings when it starts in a subfolder, so there the grade can look better than it should. If `CLAUDE_CONFIG_DIR` is set, reports and `fix` stop with a message.
+
+In a folder that has its own copy of `overgranted` in `node_modules`, npx may run that copy. For a project you do not trust, install the tool with `npm install -g overgranted` and run `overgranted`.
 
 The exit code is 0 when the command worked, 1 when it failed and 2 for wrong usage. A bad grade still exits with 0. With `--check`, it can also be 3.
 
-For sensitive files, `--problems` and `--json` list the projects they were read from and the dates, but not the folders. The suggested deny rules contain file names. Check both before you share a report.
+For sensitive files, `--problems` and `--json` list the projects they were read from and the dates, but not the folders. The suggested deny rules contain file names. Secrets are hidden by pattern and one can be missed, so read a report before you share it. To share results safely, use `overgranted feedback`.
 
 In the JSON, `history.incomplete` is true when some recorded actions could not be read. `since` on a rule is the date of the oldest action that could have used it.
+
+</details>
 
 ## How fix and undo keep you safe
 
@@ -131,17 +153,23 @@ How you stay in control:
 - `fix` saves a backup in `~/.overgranted/backups` first. It stops if a settings file changed after the preview.
 - `undo` restores the original files byte for byte. It skips a file you edited after the fix, unless you add `--force`. You then lose those later edits.
 
-What to know before you choose:
+<details>
+<summary><b>What to know before you choose</b></summary>
 
 - The project's `.claude/settings.json` may be shared with your team. The preview says so when `fix` would change it.
 - Removing a rule that holds a key does not cancel the key. Replace the key with a new one.
 - Blocking `.env` files also stops Claude from editing them. A script that Claude runs may still read them. If you use Claude Code's sandbox, commands in it may lose access to these files too.
 - `fix` does not turn off `bypassPermissions`. Change that by hand.
+- Backups in `~/.overgranted` stay after `undo` and may contain secrets. On Windows they get the folder's permissions. Delete them when you no longer need them.
 - On Windows, files are written in place to keep their permissions. A crash during that write could leave a partial file. `npx overgranted undo --force` restores it from the backup. On macOS and Linux, the file is replaced in one step.
+
+</details>
 
 ## Privacy
 
-The tool has no network code, and a test checks the source for it. It uses no AI model and has no runtime dependencies. npx itself does contact npm to download the package.
+The checks run offline and use no AI model. The tool has no runtime dependencies. npx itself does contact npm to download the package.
+
+Nothing leaves your computer unless you choose to [share your result](#help-make-it-better).
 
 It reads these files on your computer:
 
@@ -155,45 +183,55 @@ It reads these files on your computer:
 
 Session files also hold your prompts and Claude's replies. The tool reads past them and keeps only tool names, tool inputs, dates and project folders.
 
-It writes a file only when you use `fix` or `undo`.
+Unless you answer the sharing question, it writes files only when you use `fix` or `undo`.
 
-## Limits
+## Help make it better
 
-**"Used" and "unused" can be wrong**
+overgranted is new, and it gets better with every setup it is tried on. You can help in two ways.
 
-- "Unused" means unused in the history still on this computer. Old sessions may have been deleted.
-- Scripts can act without leaving a record.
-- Tool calls you rejected still count as used.
-- Sandboxed commands can use a WebFetch rule without a record.
+**1. Share your result**
 
-**Risks can be missed**
+```sh
+npx overgranted feedback
+```
 
-- Risky tools are recognized by name. An unusual one can be missed, and a harmless one can be flagged.
-- Rules that run your project's own scripts, such as `Bash(npm run *)` or `Bash(make *)`, are not called risky. What they can do depends on those scripts.
-- Reads of sensitive files are found by looking at the command. A file read by a script passed to a shell as a heredoc is not seen.
+It shows a summary with your grade, some counts and the types of problems found, then asks whether to send it. If your network blocks the address, copy the text and send it yourself, or [open an issue](https://github.com/Med-Almdn/overgranted/issues/new). Issues are public.
 
-**Reports and backups can hold secrets**
+**Sharing is your choice.** After your first report in a terminal, the tool asks once whether to send a summary to the author. Press Enter for no, or type `s` to see the exact text first. It never asks in scripts, with `--json` or with `--check`. A small file in `~/.overgranted` remembers that you were asked.
 
-- Secrets are hidden by pattern, so check a report before you share it. It also shows your rules and file paths.
-- Some hidden text is not reported as a saved secret. The tool hides anything that looks like one, and reports only clear cases.
-- Backups in `~/.overgranted` stay after undo and may contain secrets. On Windows they get the folder's permissions. Delete them when you no longer need them.
+| Sharing | Details |
+|---|---|
+| Sent after a yes | Tool version, operating system, Node.js version, grade, score, counts and problem types |
+| Never sent | Rules, commands, file names, project names, server names, prompts, keys |
+| Where it goes | A small inbox on Cloudflare that only the author can read. [Its code is here](https://github.com/Med-Almdn/overgranted/tree/main/inbox). It stores the summary and the time, not your internet address. Cloudflare handles the address to make the connection. |
 
-**Where it works**
+Only [`src/send.ts`](src/send.ts) can use the network, and a test checks that no other file does.
 
-- Run it in the project's main folder. Claude Code does not load all project settings when it starts in a subfolder, and the report follows the same rules. It shows a warning, but the grade can look better than in the main folder.
-- `CLAUDE_CONFIG_DIR` is not supported. If it is set, reports and `fix` stop with a message.
-- The automated tests run on Windows, macOS and Linux. So far it has been used on real history only on Windows.
-- In a folder that has its own copy of `overgranted` in `node_modules`, npx may run that copy. For a project you do not trust, install the tool with `npm install -g overgranted` and run `overgranted`.
+**2. Help solve an open problem**
+
+| Open problem | What would help |
+|---|---|
+| Actions inside scripts, and some sandboxed ones, leave no record. Deleted sessions cannot be checked. So an "unused" rule may have been used. | Ideas for other local records to read |
+| Tool calls you rejected still count as used. | A fix in `src/match`, with tests |
+| Risky tools are recognized by name, so some are missed and some harmless ones are flagged. | Names of tools we miss or flag by mistake |
+| Rules that run your project's own scripts, such as `Bash(npm run *)`, are not called risky. | A way to look at what the scripts do |
+| A sensitive file read by a script inside a heredoc is not seen. | Examples, or a fix in `src/assess` |
+| Secrets are found by pattern, so some are missed and some are hidden but not reported. | Made-up examples of key formats we miss. Never send a real key. |
+| Real history has been checked only on Windows. | Feedback from macOS and Linux |
+| `CLAUDE_CONFIG_DIR` is not supported. | A fix in `src/collect`, with tests |
+
+[CONTRIBUTING.md](CONTRIBUTING.md) explains how to start. First contributions are welcome.
 
 ## Other tools
 
-These projects cover similar ground, and each may suit you better. This is based on their READMEs in December 2026.
+These projects cover similar ground, and each may suit you better. This is based on their own pages in December 2026.
 
 | Tool | What it offers | Choose it when |
 |---|---|---|
 | [AI Access Auditor](https://github.com/dirmedmr-alt/ai-access-auditor) | Desktop app and command line for Claude Code, Codex, Gemini CLI, Cursor and more. Shows unused access, removes it with undo, and can ask before an agent acts. | You use several agents, or want a desktop app or live approval. |
 | [downscope](https://github.com/bogdancolceriu/downscope) | Python command line for Claude Code. Compares rules with history, suggests missing rules, writes a proposed minimal policy, and checks a repository in CI. | You want a CI check, a policy file, or a comparison over time. |
 | [GrantGuard](https://github.com/OpenVanta/GrantGuard) | Local web page for Claude Code. Groups allow rules by risk and removes the ones you select. | You want to review rules in a browser and pick them one by one. |
+| [PermitLint](https://dev.to/nekoautomata/permitlint-audit-claude-code-and-codex-permissions-locally-43em) | Command line that checks Claude Code and Codex settings for risky permissions. It does not change files. | You use Codex too, or want a check that only reads settings. |
 
 overgranted is for a quick check of Claude Code: one command, one grade, plain reasons, and a fix you can undo.
 
@@ -212,14 +250,7 @@ Then go to the main folder of the project you want to check:
 node /path/to/overgranted/dist/cli.js
 ```
 
-## Development
-
-```sh
-npm test            # tests, on made-up data
-npm run typecheck
-npm run lint
-npm run build
-```
+## Contributing and security
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) before you open a pull request. Report security problems as described in [SECURITY.md](SECURITY.md).
 

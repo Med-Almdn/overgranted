@@ -23,7 +23,7 @@
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "lint": "biome check src test"
+    "lint": "biome check src test inbox"
   },
   "keywords": [
     "claude-code",
