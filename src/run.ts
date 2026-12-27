@@ -18,7 +18,7 @@ export interface Io {
   out(text: string): void;
   err(text: string): void;
   /** Undefined when no person is there to answer. */
-  confirm?: (question: string) => Promise<boolean>;
+  ask?: (question: string) => Promise<string>;
 }
 
 export const HELP = `overgranted: see what your AI agent can do, what it actually did, and what to lock down.
@@ -27,7 +27,7 @@ Usage
   overgranted                 Show the report. Changes nothing.
   overgranted --html [file]   Save the report as a web page.
   overgranted --json          Print the report as JSON.
-  overgranted fix             Preview safer settings, then ask before applying them.
+  overgranted fix             Preview safer settings, then choose which to apply.
   overgranted undo            Show what the last fix changed, then ask before restoring it.
 
 Options
@@ -87,15 +87,41 @@ async function saveReport(file: string, html: string): Promise<void> {
   await writeFile(file, html, { mode: 0o600 });
 }
 
-async function agreed(io: Io, question: string): Promise<boolean> {
-  if (!io.confirm) {
-    io.err('Nothing was changed. Run this in a terminal so you can confirm.');
-    return false;
+/**
+ * Reads "all", or numbers such as "1,3" and "2-4". Returns positions from 0,
+ * an empty list for no, or undefined when any part is not clear.
+ */
+export function parseChoice(answer: string, total: number): number[] | undefined {
+  const text = answer.trim().toLowerCase();
+  if (/^(?:|n|no|none)$/.test(text)) return [];
+  if (text === 'all') return Array.from({ length: total }, (_, index) => index);
+  const chosen = new Set<number>();
+  for (const part of text.replace(/\s*-\s*/g, '-').split(/[\s,]+/)) {
+    if (part === '') continue;
+    const range = /^(\d{1,6})(?:-(\d{1,6}))?$/.exec(part);
+    if (!range) return undefined;
+    const from = Number(range[1]);
+    const to = Number(range[2] ?? from);
+    if (from < 1 || to > total || from > to) return undefined;
+    for (let number = from; number <= to; number++) chosen.add(number - 1);
   }
-  if (await io.confirm(question)) return true;
-  io.out('Nothing was changed.');
-  return false;
+  return chosen.size > 0 ? [...chosen].sort((a, b) => a - b) : undefined;
 }
+
+const MAX_TRIES = 3;
+
+async function choose(ask: NonNullable<Io['ask']>, io: Io, total: number): Promise<number[]> {
+  const example = total > 1 ? 'numbers like 1,2, or all' : '1 or all';
+  for (let tries = 0; tries < MAX_TRIES; tries++) {
+    const answer = await ask(`Which changes do you want? Type ${example}. Press Enter for none: `);
+    const chosen = parseChoice(answer, total);
+    if (chosen) return chosen;
+    io.err(`Type numbers from 1 to ${total}, all, or press Enter for none.`);
+  }
+  return [];
+}
+
+const NO_TERMINAL = 'Nothing was changed. Run this in a terminal so you can answer.';
 
 async function main(argv: string[], io: Io): Promise<number> {
   const { values, positionals } = parse(argv);
@@ -128,7 +154,14 @@ async function main(argv: string[], io: Io): Promise<number> {
     const plan = await planUndo(options);
     io.out(plan.text);
     if (!plan.canRestore) return 0;
-    if (!(await agreed(io, 'Restore these files? [y/N] '))) return io.confirm ? 0 : 1;
+    if (!io.ask) {
+      io.err(NO_TERMINAL);
+      return 1;
+    }
+    if (!/^y(?:es)?$/i.test((await io.ask('Restore these files? [y/N] ')).trim())) {
+      io.out('Nothing was changed.');
+      return 0;
+    }
     const result = await undo({ ...options, id: plan.id });
     for (const file of result.restored) io.out(`Restored ${show(file)}`);
     if (result.restored.length + result.changedSince.length === 0) {
@@ -173,11 +206,22 @@ async function main(argv: string[], io: Io): Promise<number> {
   const plan = await planFix(collected, assessment);
   io.out(describePlan(plan));
   if (plan.changes.length === 0) return 0;
-  if (!(await agreed(io, 'Apply these changes? A backup is made first. [y/N] '))) {
-    return io.confirm ? 0 : 1;
+  if (!io.ask) {
+    io.err(NO_TERMINAL);
+    return 1;
   }
-  const id = await applyFix(plan, { backupDir });
-  io.out(`Done. Backup: ${id}\nTo go back, run: npx overgranted undo`);
+  io.out('\nNothing has changed yet. A backup is made before any change.');
+  const chosen = new Set(await choose(io.ask, io, plan.changes.length));
+  if (chosen.size === 0) {
+    io.out('Nothing was changed.');
+    return 0;
+  }
+  const changes = plan.changes.filter((_, index) => chosen.has(index));
+  const id = await applyFix({ ...plan, changes }, { backupDir });
+  const kept = plan.changes.length - changes.length;
+  io.out(`Done. ${changes.length} changed, ${kept} left as they were. Backup: ${id}`);
+  if (kept > 0) io.out('Rules you kept still work, so Claude may not ask about what they allow.');
+  io.out('To go back, run: npx overgranted undo');
   return 0;
 }
 

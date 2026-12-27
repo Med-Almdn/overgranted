@@ -15,6 +15,8 @@ export interface ViewRule {
   status: UseStatus;
   /** Null when the number is unknown. */
   count: number | null;
+  /** Some calls could not be checked, so the real count may be higher. */
+  atLeast: boolean;
   lastUsed: string | null;
   /** Oldest call where the rule could have applied. */
   since: string | null;
@@ -155,11 +157,9 @@ export function buildView(
 
   const byOriginalId = new Map<string, ViewRule>();
   const rules = matched.usage.map((usage, index): ViewRule => {
-    const status = statusOf(
-      usage.confidence === 'exact' ? usage.count : null,
-      available,
-      incomplete,
-    );
+    // One certain use proves that a rule is used, even if other calls could not be checked.
+    const exact = usage.confidence === 'exact';
+    const status = statusOf(exact || usage.count > 0 ? usage.count : null, available, incomplete);
     const since = isoOrNull(usage.since);
     const known = status === 'used' || status === 'not-used';
     const rule: ViewRule = {
@@ -170,6 +170,7 @@ export function buildView(
       file: clean(usage.rule.file),
       status,
       count: known ? usage.count : null,
+      atLeast: status === 'used' && !exact,
       lastUsed: status === 'used' ? isoOrNull(usage.lastUsed) : null,
       since,
       period: since ? periodText(daysSince(since, now)) : period,
@@ -326,12 +327,18 @@ export function skippedSentence(view: View): string | null {
 }
 
 export function useText(
-  item: { status: UseStatus; count: number | null; lastUsed?: string | null; period?: string },
+  item: {
+    status: UseStatus;
+    count: number | null;
+    atLeast?: boolean;
+    lastUsed?: string | null;
+    period?: string;
+  },
   view: View,
 ): string {
   switch (item.status) {
     case 'used': {
-      const times = plural(item.count ?? 0, 'time');
+      const times = `${item.atLeast ? 'at least ' : ''}${plural(item.count ?? 0, 'time')}`;
       return item.lastUsed ? `${times}, last on ${formatDate(item.lastUsed)}` : times;
     }
     case 'not-used':

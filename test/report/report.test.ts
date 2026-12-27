@@ -82,10 +82,17 @@ describe('all formats', () => {
 });
 
 describe('model', () => {
-  test('unsure rules are never counted as unused, even with a count', () => {
-    const data = sample([unsure(rule('Bash(a *)')), { ...unsure(rule('Bash(b *)')), count: 3 }]);
-    expect(json(data).counts).toMatchObject({ used: 0, notUsed: 0, couldNotTell: 2 });
-    expect(show(data, 'html')).toContain('<td>Could not tell</td>');
+  test('one certain use makes a rule used, even when other calls are unsure', () => {
+    const some = { ...unsure(rule('Bash(b *)')), count: 3 };
+    const data = sample([unsure(rule('Bash(a *)')), some]);
+    expect(json(data).counts).toMatchObject({ used: 1, notUsed: 0, couldNotTell: 1 });
+    expect(json(data).rules[0]).toMatchObject({
+      status: 'could-not-tell',
+      count: null,
+      atLeast: false,
+    });
+    expect(json(data).rules[1]).toMatchObject({ status: 'used', count: 3, atLeast: true });
+    expect(show(data, 'html')).toContain('at least 3 times');
   });
 
   test('the period runs until now, not until the last call', () => {

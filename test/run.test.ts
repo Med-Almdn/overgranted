@@ -1,7 +1,7 @@
 import { readFile, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { beforeEach, expect, test } from 'vitest';
-import { run } from '../src/run.js';
+import { parseChoice, run } from '../src/run.js';
 import { createFakeHome, FAKE_SECRET, type FakeHome } from './fixtures/home.js';
 
 let fake: FakeHome;
@@ -12,14 +12,16 @@ beforeEach(async () => {
   output = [];
 });
 
-function go(args: string[], answer?: boolean) {
+function go(args: string[], answer?: boolean | string) {
+  const yes = args[0] === 'fix' ? 'all' : 'y';
+  const text = typeof answer === 'string' ? answer : answer ? yes : '';
   return run(args, {
     home: fake.home,
     cwd: fake.project,
     managedFile: fake.managedFile,
     out: (text) => output.push(text),
     err: (text) => output.push(text),
-    confirm: answer === undefined ? undefined : async () => answer,
+    ask: answer === undefined ? undefined : async () => text,
   });
 }
 
@@ -74,6 +76,39 @@ test('fix improves the settings and undo restores them exactly', async () => {
   expect(await go(['undo'], true)).toBe(0);
   expect(await contents()).toEqual(before);
   expect(output.join('\n')).not.toContain(FAKE_SECRET);
+});
+
+test('fix applies only the chosen changes', async () => {
+  const before = await contents();
+  expect(await go(['fix'], 'everything')).toBe(0);
+  expect(await go(['fix'], 'y')).toBe(0);
+  expect(await go(['fix'], '99')).toBe(0);
+  expect(await contents()).toEqual(before);
+
+  output.length = 0;
+  await go(['fix'], '');
+  const removed = (number: number) =>
+    new RegExp(`^  ${number}\\. Remove "([^"]+)"`, 'm').exec(output.join('\n'))?.[1];
+  const [first, second] = [removed(1), removed(2)];
+  expect(first && second).toBeTruthy();
+  expect(await go(['fix'], '2')).toBe(0);
+  const allow = (await contents()).flatMap((text) => JSON.parse(text).permissions?.allow ?? []);
+  expect(allow).toContain(first);
+  expect(allow).not.toContain(second);
+  expect(output.join('\n')).toContain('Done. 1 changed');
+  expect(await go(['undo'], true)).toBe(0);
+  expect(await contents()).toEqual(before);
+});
+
+test('choices are read strictly', () => {
+  expect(parseChoice('1, 3', 4)).toEqual([0, 2]);
+  expect(parseChoice('3 1 1', 4)).toEqual([0, 2]);
+  expect(parseChoice('2 - 4', 4)).toEqual([1, 2, 3]);
+  expect(parseChoice(' ALL ', 2)).toEqual([0, 1]);
+  for (const none of ['', ' ', 'n', 'No', 'none']) expect(parseChoice(none, 4)).toEqual([]);
+  for (const bad of ['0', '5', '1,5', '3-2', '1,x', 'yes', '-1', '1.5', ',', '1-', '9999999']) {
+    expect(parseChoice(bad, 4)).toBeUndefined();
+  }
 });
 
 test('undo restores only the backup that was shown', async () => {

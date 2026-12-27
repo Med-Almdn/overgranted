@@ -264,7 +264,7 @@ describe('notes in the preview', () => {
 
   it('does not repeat what the finding says about an any-command rule', async () => {
     const [collected, assessment] = input([local, 'Bash(*)', 'remove']);
-    const line = '  - Remove "Bash(*)". It was not used.';
+    const line = '  1. Remove "Bash(*)". It was not used.';
     expect(describePlan(await planFix(collected, assessment)).split('\n')).toContain(line);
     collected.defaultMode = 'bypassPermissions';
     expect(describePlan(await planFix(collected, assessment))).toContain(

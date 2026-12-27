@@ -3,10 +3,10 @@ import { homedir } from 'node:os';
 import { createInterface } from 'node:readline/promises';
 import { run } from './run.js';
 
-async function confirm(question: string): Promise<boolean> {
+async function ask(question: string): Promise<string> {
   const prompt = createInterface({ input: process.stdin, output: process.stdout });
   try {
-    return /^y(es)?$/i.test((await prompt.question(question)).trim());
+    return await prompt.question(question);
   } finally {
     prompt.close();
   }
@@ -18,5 +18,5 @@ process.exitCode = await run(process.argv.slice(2), {
   customConfigDir: Boolean(process.env.CLAUDE_CONFIG_DIR),
   out: (text) => console.log(text),
   err: (text) => console.error(text),
-  confirm: process.stdin.isTTY && process.stdout.isTTY ? confirm : undefined,
+  ask: process.stdin.isTTY && process.stdout.isTTY ? ask : undefined,
 });

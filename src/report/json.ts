@@ -55,6 +55,8 @@ export interface JsonReport {
     file: string;
     status: UseStatus;
     count: number | null;
+    /** The real count may be higher, because some calls could not be checked. */
+    atLeast: boolean;
     lastUsed: string | null;
     /** Oldest call where the rule could have applied. */
     since: string | null;

@@ -180,7 +180,7 @@ function actionsOf(changes: FixChange[]): Map<string, Action> {
   return actions;
 }
 
-/** Plain-text preview, safe to print. */
+/** Plain-text preview, safe to print. Change number 1 is `plan.changes[0]`. */
 export function describePlan(plan: FixPlan): string {
   const lines: string[] = [];
   for (const file of new Set(plan.changes.map((change) => change.file))) {
@@ -190,10 +190,12 @@ export function describePlan(plan: FixPlan): string {
     if (changes.some((change) => change.shared)) {
       lines.push('  This file is shared with everyone who uses the project.');
     }
-    for (const { raw, action, reason, note } of changes) {
+    for (const change of changes) {
+      const { raw, action, reason, note } = change;
+      const number = plan.changes.indexOf(change) + 1;
       const what =
         action === 'remove' ? `Remove "${show(raw)}"` : `Ask before allowing "${show(raw)}"`;
-      lines.push(`  - ${what}. ${show(reason)}${note ? ` ${show(note)}` : ''}`);
+      lines.push(`  ${number}. ${what}. ${show(reason)}${note ? ` ${show(note)}` : ''}`);
     }
   }
   if (!lines.length) lines.push('There is nothing to change.');

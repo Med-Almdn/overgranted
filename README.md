@@ -23,7 +23,7 @@ Next, if you want:
 
 ```sh
 npx overgranted --html   # save the report as a web page
-npx overgranted fix      # preview safer settings, then choose yes or no
+npx overgranted fix      # preview safer settings, then choose which to apply
 npx overgranted undo     # see what will be restored, then choose yes or no
 ```
 
@@ -39,7 +39,7 @@ Each time you choose "always allow", Claude Code can save a rule. overgranted co
 
 The web page adds a table of every allow rule and a card you can save as an image. The card holds only the grade, the score and counts.
 
-A rule is called unused only when at least 20 recorded actions, going back 7 days or more, could have used it, and no recorded action was lost to a damaged file. Otherwise the report says it could not tell, and the card shows `?` or a number like `2+`.
+A rule is called unused only when at least 20 recorded actions, going back 7 days or more, could have used it, and no recorded action was lost to a damaged file. If even one use is certain, it counts as used, shown as "at least 3 times" when some commands were too complex to check. Otherwise the report says it could not tell, and the card shows `?` or a number like `2+`.
 
 ## How the grade works
 
@@ -76,7 +76,7 @@ These weights are a judgment call. Read the problems first and treat the grade a
 | `overgranted` | Show the report. Changes nothing. |
 | `overgranted --html [file]` | Save the report as a web page. The default name is `overgranted-report.html`. It replaces only its own earlier reports. |
 | `overgranted --json` | Print the report as JSON. |
-| `overgranted fix` | Preview safer settings, then ask before applying them. |
+| `overgranted fix` | Preview safer settings, then choose which to apply. |
 | `overgranted undo` | Show what the last fix changed, then ask before restoring it. |
 
 | Option | What it does |
@@ -104,11 +104,12 @@ What `fix` changes:
 
 How you stay in control:
 
-- `fix` and `undo` both show what they will do and wait for your yes. Without an interactive terminal they change nothing.
+- `fix` shows a numbered list. Type the numbers you want, such as `1,3` or `2-4`, or `all`. Press Enter to change nothing.
+- `undo` shows what it will restore and waits for your yes. Without an interactive terminal, neither command changes anything.
 - `fix` saves a backup in `~/.overgranted/backups` first. It stops if a settings file changed after the preview.
 - `undo` restores the original files byte for byte. It skips a file you edited after the fix, unless you add `--force`. You then lose those later edits.
 
-What to know before you say yes:
+What to know before you choose:
 
 - The project's `.claude/settings.json` may be shared with your team. The preview says so when `fix` would change it.
 - Removing a rule that holds a key does not cancel the key. Replace the key with a new one.
