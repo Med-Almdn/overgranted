@@ -115,6 +115,37 @@ describe('model', () => {
     expect(show(data, 'html')).not.toContain('Invalid Date');
   });
 
+  test('a server without calls is not described as unused', () => {
+    const data = busy();
+    data.collected.calls = Array.from({ length: 20 }, () => data.collected.calls[0] as never);
+    for (const output of [show(data, 'terminal'), show(data, 'html')]) {
+      expect(flat(output)).toContain('No calls found in the last 30 days');
+      expect(flat(output)).toContain('so a new one can show no calls');
+    }
+  });
+
+  test('the terminal shows 20 MCP servers, or all of them when asked', () => {
+    const make = (count: number) =>
+      sample([], [], {
+        servers: Array.from({ length: count }, (_, i) => ({
+          name: `server-${i}-end`,
+          scope: 'user' as const,
+          file: '/x',
+        })),
+      });
+    const listed = (text: string) => new Set(text.match(/server-\d+-end/g)).size;
+    expect(show(make(20), 'terminal')).not.toContain('--servers');
+    const { collected, matched, assessment } = make(1000);
+    const short = render(collected, matched, assessment, 'terminal');
+    expect(listed(short)).toBe(20);
+    expect(short).toContain('and 980 more. List them all with: npx overgranted --servers');
+    const full = render(collected, matched, assessment, 'terminal', { allServers: true });
+    expect(listed(full)).toBe(1000);
+    expect(full).not.toContain('--servers');
+    expect(listed(show(make(1000), 'html'))).toBe(1000);
+    expect(listed(show(make(1000), 'json'))).toBe(1000);
+  });
+
   test('odd server names are looked up safely', () => {
     const data = sample([], [], {
       servers: [{ name: 'constructor', scope: 'user', file: '/x' }],
@@ -239,10 +270,10 @@ describe('terminal', () => {
   test('color changes only the color', () => {
     const data = busy();
     const view = buildView(data.collected, data.matched, data.assessment);
-    const colored = renderTerminal(view, true);
+    const colored = renderTerminal(view, {}, true);
     expect(colored).toContain('\u001b[');
     // biome-ignore lint/suspicious/noControlCharactersInRegex: strips the color codes
-    expect(colored.replace(/\u001b\[\d+m/g, '')).toBe(renderTerminal(view, false));
+    expect(colored.replace(/\u001b\[\d+m/g, '')).toBe(renderTerminal(view, {}, false));
   });
 
   test('color needs a terminal and respects NO_COLOR', () => {

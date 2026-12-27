@@ -326,6 +326,13 @@ export function skippedSentence(view: View): string | null {
   return `${plural(skippedLines, 'history line')} could not be read and ${skippedLines === 1 ? 'was' : 'were'} skipped.`;
 }
 
+export const SERVER_NOTE =
+  'Only calls made through Claude Code are counted. Settings do not say when a server was added, so a new one can show no calls.';
+
+export function serverText(server: ViewServer, view: View): string {
+  return server.status === 'not-used' ? `No calls found ${view.period}` : useText(server, view);
+}
+
 export function useText(
   item: {
     status: UseStatus;

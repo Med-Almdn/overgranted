@@ -34,7 +34,7 @@ Each time you choose "always allow", Claude Code can save a rule. overgranted co
 - **A grade** from A to F and a score out of 100.
 - **Rule use:** how many allow rules were used, were not used, or are marked "could not tell".
 - **Problems,** most serious first, each with a reason and, where there is one, a suggested fix.
-- **MCP servers** and how often each was called.
+- **MCP servers** and how often Claude Code called each one. A server you added recently can show no calls.
 - **The history it checked,** with dates, and what the report cannot see.
 
 The web page adds a table of every allow rule and a card you can save as an image. The card holds only the grade, the score and counts.
@@ -82,6 +82,7 @@ These weights are a judgment call. Read the problems first and treat the grade a
 | Option | What it does |
 |---|---|
 | `--all` | Include every project found in your history. |
+| `--servers` | List every MCP server. Without it, the terminal report shows the first 20. |
 | `--force` | With `undo`: restore files even if they changed since the fix. |
 | `--help`, `-h` | Show the help. |
 | `--version`, `-v` | Show the version. |

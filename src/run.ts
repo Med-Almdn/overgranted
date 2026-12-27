@@ -32,6 +32,7 @@ Usage
 
 Options
   --all       Include every project found in your history.
+  --servers   List every MCP server. Without it, the report shows the first 20.
   --force     With undo: restore files even if they changed since the fix.
   --help      Show this help.
   --version   Show the version.
@@ -58,6 +59,7 @@ function parse(argv: string[]) {
         help: { type: 'boolean', short: 'h' },
         html: { type: 'boolean' },
         json: { type: 'boolean' },
+        servers: { type: 'boolean' },
         version: { type: 'boolean', short: 'v' },
       },
     });
@@ -147,6 +149,12 @@ async function main(argv: string[], io: Io): Promise<number> {
   }
   if (values.force && command !== 'undo') throw new UsageError('--force only works with undo.');
 
+  if (values.servers && (command !== 'report' || values.html || values.json)) {
+    throw new UsageError(
+      '--servers only works with the terminal report. The other reports list every server.',
+    );
+  }
+
   const backupDir = join(io.home, '.overgranted', 'backups');
 
   if (command === 'undo') {
@@ -198,7 +206,8 @@ async function main(argv: string[], io: Io): Promise<number> {
       await saveReport(file, render(collected, matched, assessment, 'html'));
       io.out(`Report saved to ${show(file)}`);
     } else {
-      io.out(render(collected, matched, assessment, values.json ? 'json' : 'terminal'));
+      const format = values.json ? 'json' : 'terminal';
+      io.out(render(collected, matched, assessment, format, { allServers: values.servers }));
     }
     return 0;
   }

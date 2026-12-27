@@ -6,9 +6,10 @@ import {
   historySentence,
   placeText,
   plural,
+  SERVER_NOTE,
+  serverText,
   skippedSentence,
   usageSentence,
-  useText,
   type View,
   type ViewRule,
 } from './model.js';
@@ -19,7 +20,7 @@ const WIDTH = 80;
 const MAX_FINDINGS = 8;
 const MAX_RULES = 3;
 const MAX_PLACES = 5;
-const MAX_SERVERS = 10;
+const MAX_SERVERS = 20;
 const MAX_WARNINGS = 5;
 const WIDE =
   /[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe6f\uff00-\uff60\uffe0-\uffe6\u{1f300}-\u{1faff}\u{20000}-\u{3fffd}]/u;
@@ -82,7 +83,16 @@ function pad(text: string, width: number): string {
   return text + ' '.repeat(Math.max(0, width - cells(text)));
 }
 
-export function renderTerminal(view: View, color = supportsColor()): string {
+export interface TerminalOptions {
+  /** List every MCP server, however many there are. */
+  allServers?: boolean;
+}
+
+export function renderTerminal(
+  view: View,
+  options: TerminalOptions = {},
+  color = supportsColor(),
+): string {
   const paint = (style: Style, text: string) =>
     color ? styleText(style, text, { validateStream: false }) : text;
   const out: string[] = [];
@@ -145,14 +155,15 @@ export function renderTerminal(view: View, color = supportsColor()): string {
 
   heading('MCP servers');
   if (view.servers.length === 0) text('None configured.');
-  const names = view.servers.slice(0, MAX_SERVERS);
-  const nameWidth = Math.min(36, Math.max(0, ...names.map((server) => cells(server.name))));
-  for (const server of names) {
-    out.push(`  ${pad(shorten(server.name, nameWidth), nameWidth)}   ${useText(server, view)}`);
+  const servers = options.allServers ? view.servers : view.servers.slice(0, MAX_SERVERS);
+  const nameWidth = Math.min(36, Math.max(0, ...servers.map((server) => cells(server.name))));
+  for (const server of servers) {
+    out.push(`  ${pad(shorten(server.name, nameWidth), nameWidth)}   ${serverText(server, view)}`);
   }
-  if (view.servers.length > MAX_SERVERS) {
-    text(`and ${view.servers.length - MAX_SERVERS} more`);
-  }
+  const more = view.servers.length - servers.length;
+  const noted = servers.some((server) => server.status === 'not-used');
+  if (more > 0) text(`and ${more} more. List them all with: npx overgranted --servers`);
+  if (noted) text(SERVER_NOTE);
 
   heading('History checked');
   text(historySentence(view));

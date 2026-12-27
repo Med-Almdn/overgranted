@@ -135,4 +135,7 @@ test('wrong usage returns 2', async () => {
   expect(await go(['--nope'])).toBe(2);
   expect(await go(['fxi'])).toBe(2);
   expect(await go(['fix', '--json'])).toBe(2);
+  expect(await go(['fix', '--servers'])).toBe(2);
+  expect(await go(['--html', '--servers'])).toBe(2);
+  expect(await go(['--servers'])).toBe(0);
 });

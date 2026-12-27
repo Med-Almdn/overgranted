@@ -6,6 +6,8 @@ import {
   historySentence,
   placeText,
   plural,
+  SERVER_NOTE,
+  serverText,
   skippedSentence,
   type UseStatus,
   usageSentence,
@@ -94,9 +96,9 @@ function renderServers(view: View): string {
   if (view.servers.length === 0) return '<p>No MCP servers are configured.</p>';
   const rows = view.servers.map(
     (server) =>
-      `<tr><td>${code(server.name)}<span class="where">Set in ${server.files.map(e).join(', ')}</span></td><td>${e(useText(server, view))}</td></tr>`,
+      `<tr><td>${code(server.name)}<span class="where">Set in ${server.files.map(e).join(', ')}</span></td><td>${e(serverText(server, view))}</td></tr>`,
   );
-  return `<p>These servers give Claude extra tools.</p>
+  return `<p>These servers give Claude extra tools. ${e(SERVER_NOTE)}</p>
 <table><thead><tr><th scope="col">Server</th><th scope="col">Use</th></tr></thead>
 <tbody>${rows.join('\n')}</tbody></table>`;
 }
