@@ -157,7 +157,7 @@ test('a damaged settings file is named in every format and the other files still
   checkSafeText(reports, [FAKE_SECRET]);
   expect(reports.json).toMatchObject({ counts: { allow: 1 } });
   expect(reports.json.warnings.join()).toContain('not valid JSON');
-  expect(reports.terminal).toContain('not valid JSON');
+  expect(flat(reports.terminal)).toContain('not valid JSON');
 });
 
 test('unreadable settings do not get the verdict "Access is well limited"', async () => {
