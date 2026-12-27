@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { realpathSync } from 'node:fs';
 import {
   chmod,
   link,
@@ -84,8 +85,10 @@ beforeEach(async () => {
 afterEach(async () => {
   failing.when = () => false;
   failing.midway = () => false;
-  const root = dirname(fake.home) + sep;
-  const outside = failing.paths.filter((path) => !path.startsWith(root));
+  // The temporary folder can have a second name, such as /var and /private/var on macOS.
+  const root = dirname(fake.home);
+  const roots = [root, realpathSync.native(root)].map((path) => path + sep);
+  const outside = failing.paths.filter((path) => !roots.some((own) => path.startsWith(own)));
   await rm(dirname(fake.home), { recursive: true, force: true });
   // The temporary folder is inside the real home folder on Windows.
   expect(outside).toEqual([]);
