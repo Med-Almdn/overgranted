@@ -4,7 +4,7 @@
 
 <p align="center">See what Claude Code can do on your computer, what it actually did, and what to lock down.</p>
 
-<p align="center"><b>Runs offline · No runtime dependencies · Changes only what you choose</b></p>
+<p align="center"><b>Checks run on your computer · No runtime dependencies · Changes only what you choose</b></p>
 
 <p align="center"><a href="#get-your-first-report">Get started</a> · <a href="#how-it-works">How it works</a> · <a href="#what-the-report-shows">What it shows</a> · <a href="#how-the-grade-works">The grade</a> · <a href="#how-fix-and-undo-keep-you-safe">Fix and undo</a> · <a href="#help-make-it-better">Help make it better</a></p>
 
@@ -164,7 +164,7 @@ How you stay in control:
 
 ## Privacy
 
-The checks run offline and use no AI model. The tool has no runtime dependencies. npx itself does contact npm to download the package.
+The checks run on your computer and use no AI model. The tool has no runtime dependencies. You need internet to download it, because npx gets it from npm. The checks themselves need no connection.
 
 Nothing leaves your computer unless you choose to [share your result](#help-make-it-better).
 

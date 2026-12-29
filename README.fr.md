@@ -4,7 +4,7 @@
 
 <p align="center">Voyez ce que Claude Code peut faire sur votre ordinateur, ce qu'il a vraiment fait, et ce qu'il faut verrouiller.</p>
 
-<p align="center"><b>Fonctionne hors ligne · Aucune dépendance à l'exécution · Ne change que ce que vous choisissez</b></p>
+<p align="center"><b>L'analyse se fait sur votre ordinateur · Aucune dépendance à l'exécution · Ne change que ce que vous choisissez</b></p>
 
 <p align="center"><a href="#obtenir-votre-premier-rapport">Commencer</a> · <a href="#comment-ça-marche">Comment ça marche</a> · <a href="#ce-que-montre-le-rapport">Le rapport</a> · <a href="#comment-la-note-est-calculée">La note</a> · <a href="#comment-fix-et-undo-vous-protègent">Corriger et annuler</a> · <a href="#aider-à-laméliorer">Aider</a></p>
 
@@ -166,7 +166,7 @@ Comment vous gardez le contrôle :
 
 ## Confidentialité
 
-L'analyse se fait hors ligne, sans modèle d'IA. L'outil n'a aucune dépendance à l'exécution. npx, lui, contacte npm pour télécharger le paquet.
+L'analyse se fait sur votre ordinateur, sans modèle d'IA. L'outil n'a aucune dépendance à l'exécution. Il faut internet pour le télécharger, car npx le récupère sur npm. L'analyse elle-même n'a pas besoin de connexion.
 
 Rien ne quitte votre ordinateur, sauf si vous choisissez de [partager votre résultat](#aider-à-laméliorer).
 
