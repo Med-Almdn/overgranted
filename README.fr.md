@@ -43,9 +43,6 @@ npx overgranted
 
 Cette commande affiche un rapport et ne modifie pas vos réglages.
 
-<!-- Owner: delete the next paragraph after the first npm release. -->
-La version 0.1.0 n'est pas encore sur npm. En attendant, [lancez l'outil depuis le code source](#lancer-depuis-le-code-source).
-
 Ensuite, si vous le souhaitez :
 
 ```sh

@@ -43,9 +43,6 @@ npx overgranted
 
 它只显示报告，不会修改你的设置。
 
-<!-- Owner: delete the next paragraph after the first npm release. -->
-0.1.0 版尚未发布到 npm。在此之前，请[从源码运行](#从源码运行)。
-
 接下来可以按需运行：
 
 ```sh

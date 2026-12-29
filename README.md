@@ -41,9 +41,6 @@ npx overgranted
 
 This prints a report and does not change your settings.
 
-<!-- Owner: delete the next paragraph after the first npm release. -->
-Version 0.1.0 is not on npm yet. Until it is, [run it from source](#run-it-from-source).
-
 Next, if you want:
 
 ```sh
