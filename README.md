@@ -84,7 +84,7 @@ The score starts at 100 and stops at 0. The first problem of each kind costs the
 
 </details>
 
-Past reads stop costing points once your user settings block those files. If a settings file cannot be read, the report shows `?` instead of a grade.
+Past reads stop costing points once your user settings block those files. If a settings file cannot be read, or there is not enough data to grade, the report shows `?` instead of a grade.
 
 A rule is risky when it lets Claude do one of these without asking:
 
@@ -112,7 +112,7 @@ These weights are a judgment call. Read the problems first and treat the grade a
 | `--all` | Include every project found in your history. |
 | `--problems` | Explain every problem: the reason, the rules, where it happened and the fix. Without it, each problem gets one line, for the first 10. |
 | `--servers` | List every MCP server and how often it was used. Without it, the report only counts them. |
-| `--check` | Exit with code 3 if a rule has a high or medium problem, permission checks are off by default, or there is no grade. For scripts and CI. |
+| `--check` | Exit with code 3 if a rule has a high or medium problem, permission checks are off by default, or a settings file cannot be read. For scripts and CI. |
 | `--force` | With `undo`: restore files even if they changed since the fix. |
 | `--help`, `-h` | Show the help. |
 | `--version`, `-v` | Show the version. |

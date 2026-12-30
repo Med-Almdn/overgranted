@@ -1,9 +1,11 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { afterEach, expect, test, vi } from 'vitest';
+// @ts-expect-error The inbox is plain JavaScript.
+import { isSummary } from '../../inbox/worker.js';
 import { callLine, FAKE_SECRET } from '../fixtures/home.js';
 import { checkAll, checkFormatsAgree, checkSafeText, SAYS_UNUSED } from './checks.js';
-import { ago, allow, createWorld, searches } from './world.js';
+import { ago, allow, createWorld, type Files, searches } from './world.js';
 
 afterEach(() => {
   vi.useRealTimers();
@@ -18,7 +20,9 @@ const servers = (count: number) => ({
 test('a brand new user gets a clean report without claims about use', async () => {
   const reports = await (await createWorld()).reports();
   checkAll(reports);
-  expect(reports.json).toMatchObject({ grade: 'A', score: 100, findings: [], warnings: [] });
+  expect(flat(reports.terminal)).toContain('Grade ? Not enough data to grade');
+  expect(reports.terminal).not.toContain('Access is well limited');
+  expect(reports.json).toMatchObject({ grade: '?', score: null, findings: [], warnings: [] });
   expect(reports.json.counts).toMatchObject({ allow: 0, used: null, notUsed: null });
   expect(flat(reports.terminal)).toContain('does not say what is unused');
   expect(reports.terminal).toContain('No allow rules were found');
@@ -158,6 +162,30 @@ test('a damaged settings file is named in every format and the other files still
   expect(reports.json).toMatchObject({ counts: { allow: 1 } });
   expect(reports.json.warnings.join()).toContain('not valid JSON');
   expect(flat(reports.terminal)).toContain('not valid JSON');
+});
+
+test.each<[string, Files, string]>([
+  ['an allow rule', { user: allow('Bash(ls)') }, 'A'],
+  ['a deny rule', { user: { permissions: { deny: ['Read(./.env)'] } } }, 'A'],
+  ['a server', { mcp: { mcpServers: { mail: { command: 'mail' } } } }, 'A'],
+  ['checks turned off', { user: { permissions: { defaultMode: 'bypassPermissions' } } }, 'F'],
+])('%s alone is enough to get a grade', async (_, files, grade) => {
+  const { json, terminal } = await (await createWorld(files)).reports();
+  expect(json.grade).toBe(grade);
+  expect(terminal).not.toContain('Not enough data to grade');
+});
+
+test('past calls alone are enough to get a grade', async () => {
+  const world = await createWorld();
+  await world.write({ history: searches(world.project, 5, 3) });
+  expect((await world.reports()).json).toMatchObject({ grade: 'A', score: 100 });
+});
+
+test('the inbox accepts the summary of a report without data', async () => {
+  const { out } = await (await createWorld()).go(['feedback']);
+  const summary = /-{60}\n([\s\S]+?)\n-{60}/.exec(out)?.[1] ?? '';
+  expect(summary).toContain('\nGrade: ?\n');
+  expect(isSummary(summary)).toBe(true);
 });
 
 test('unreadable settings do not get the verdict "Access is well limited"', async () => {

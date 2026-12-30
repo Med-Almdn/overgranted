@@ -57,8 +57,10 @@ export interface ViewServer {
 /** Everything the reports may show. All text is redacted and free of control characters. */
 export interface View {
   grade: Grade;
-  /** Null when a settings file could not be read. */
+  /** Null when there is no grade. */
   score: number | null;
+  /** There is no grade because nothing was found to check. */
+  noData: boolean;
   verdict: string;
   defaultMode: string | null;
   history: {
@@ -246,7 +248,12 @@ export function buildView(
   return {
     grade: assessment.grade,
     score: assessment.grade === '?' ? null : Math.round(assessment.score),
-    verdict: uncertain ? 'Not enough history to be certain' : VERDICTS[assessment.grade],
+    noData: assessment.noData === true,
+    verdict: assessment.noData
+      ? 'Not enough data to grade'
+      : uncertain
+        ? 'Not enough history to be certain'
+        : VERDICTS[assessment.grade],
     defaultMode: collected.defaultMode ? clean(collected.defaultMode) : null,
     history: {
       available,
@@ -304,7 +311,7 @@ const WRONG_FOLDER = "Run this in the project's main folder";
 export function doubtSentence(view: View): string | null {
   const folder = view.warnings.find((warning) => warning.startsWith(WRONG_FOLDER));
   const broken =
-    view.score === null
+    view.score === null && !view.noData
       ? `Rules may be missing from this report. ${view.warnings[0] ?? ''}. Correct the file, then run this again.`
       : undefined;
   const lost = view.history.incomplete
@@ -317,7 +324,10 @@ export const COULD_NOT_TELL =
   '"Could not tell" means too little history (a rule needs at least 20 recorded actions over 7 days before it is called unused) or a rule form that cannot be checked for certain.';
 
 /** For example "9 problems: 1 high, 8 medium". */
-export function problemsSentence({ findings }: View): string {
+export function problemsSentence({ findings, noData }: View): string {
+  if (noData) {
+    return 'No rules, MCP servers or past tool calls were found, so there was nothing to check. Run this on the computer and account where you use Claude Code.';
+  }
   if (findings.length === 0) return 'No problems found.';
   const counts = (['high', 'medium', 'low'] as const)
     .map((level) => [findings.filter(({ severity }) => severity === level).length, level] as const)

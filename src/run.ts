@@ -40,13 +40,13 @@ Options
   --all       Include every project found in your history.
   --problems  Explain every problem: the reason, the rules, where it happened and the fix.
   --servers   List every MCP server and how often it was used.
-  --check     Exit with code 3 if a rule problem is medium or high, or there is no grade.
+  --check     Exit with code 3 if a rule problem is medium or high, or settings cannot be read.
   --force     With undo: restore files even if they changed since the fix.
   --help      Show this help.
   --version   Show the version.
 
-It works offline. It reads Claude Code settings, session history and the names of
-your MCP servers. It sends a summary to the author only if you say yes.`;
+Checks run on your computer. They read Claude Code settings, session history and
+the names of your MCP servers. A summary goes to the author only if you say yes.`;
 
 const show = (text: string) => redact(stripControl(text));
 
@@ -115,9 +115,9 @@ async function choose(ask: NonNullable<Io['ask']>, io: Io, total: number): Promi
 const CHECK_FAILED = 3;
 
 /** Past reads and sessions do not count: a check in a script is about the current settings. */
-function needsWork({ grade, findings }: Assessment): boolean {
+function needsWork({ grade, noData, findings }: Assessment): boolean {
   return (
-    grade === '?' ||
+    (grade === '?' && !noData) ||
     findings.some(
       ({ id, severity, ruleIds }) =>
         severity !== 'low' && (ruleIds.length > 0 || id === 'bypass-permissions'),

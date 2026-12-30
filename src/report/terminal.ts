@@ -134,7 +134,7 @@ export function renderTerminal(
   const gradeStyle: Style =
     view.grade === 'A' || view.grade === 'B'
       ? ['bold', 'green']
-      : view.grade === 'C'
+      : view.grade === 'C' || view.noData
         ? ['bold', 'yellow']
         : ['bold', 'red'];
   out.push(

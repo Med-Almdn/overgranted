@@ -275,5 +275,12 @@ export function assess(collected: Collected, matched: Matched, now = new Date())
     score -= finding.points;
   }
   findings.sort(bySeverity);
-  return { score, grade: collected.settingsIncomplete ? '?' : gradeOf(score), findings };
+  if (collected.settingsIncomplete) return { score, grade: '?', findings };
+  // An A would say that access is limited, when there was nothing to look at.
+  const noData =
+    collected.rules.length + collected.servers.length + collected.calls.length === 0 &&
+    findings.length === 0;
+  return noData
+    ? { score, grade: '?', noData, findings }
+    : { score, grade: gradeOf(score), findings };
 }

@@ -86,7 +86,7 @@ Le score part de 100 et ne descend pas sous 0. Le premier problème de chaque ty
 
 </details>
 
-Les lectures passées ne coûtent plus de points une fois que vos réglages utilisateur bloquent ces fichiers. Si un fichier de réglages est illisible, le rapport affiche `?` à la place d'une note.
+Les lectures passées ne coûtent plus de points une fois que vos réglages utilisateur bloquent ces fichiers. Si un fichier de réglages est illisible, ou s'il n'y a pas assez de données pour noter, le rapport affiche `?` à la place d'une note.
 
 Une règle est risquée si elle permet à Claude, sans demander, de :
 
@@ -114,7 +114,7 @@ Ces valeurs relèvent d'un jugement. Lisez d'abord les problèmes et prenez la n
 | `--all` | Inclut tous les projets trouvés dans l'historique. |
 | `--problems` | Explique chaque problème : la raison, les règles, où il s'est produit et la correction. Sans cette option, chaque problème tient sur une ligne, pour les 10 premiers. |
 | `--servers` | Liste tous les serveurs MCP et leur nombre d'utilisations. Sans cette option, le rapport ne fait que les compter. |
-| `--check` | Quitte avec le code 3 si une règle pose un problème élevé ou moyen, si les contrôles d'autorisation sont désactivés par défaut, ou s'il n'y a pas de note. Pour les scripts et la CI. |
+| `--check` | Quitte avec le code 3 si une règle pose un problème élevé ou moyen, si les contrôles d'autorisation sont désactivés par défaut, ou si un fichier de réglages est illisible. Pour les scripts et la CI. |
 | `--force` | Avec `undo` : rétablit les fichiers même s'ils ont changé depuis la correction. |
 | `--help`, `-h` | Affiche l'aide. |
 | `--version`, `-v` | Affiche la version. |

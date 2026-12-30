@@ -10,7 +10,7 @@ export interface JsonReport {
   tool: 'overgranted';
   grade: Grade;
   /** 0 to 100. */
-  /** Null, with grade "?", when a settings file could not be read. */
+  /** Null, with grade "?", when a settings file could not be read or there was nothing to check. */
   score: number | null;
   defaultMode: string | null;
   history: {

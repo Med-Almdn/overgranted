@@ -1,7 +1,7 @@
 export type Decision = 'allow' | 'ask' | 'deny';
 export type Scope = 'user' | 'project' | 'local' | 'managed';
 export type Severity = 'high' | 'medium' | 'low';
-/** `?` when a settings file could not be read, so a grade would be a guess. */
+/** `?` when a settings file could not be read or there was nothing to check, so a grade would be a guess. */
 export type Grade = 'A' | 'B' | 'C' | 'D' | 'F' | '?';
 export type Format = 'terminal' | 'json';
 
@@ -114,6 +114,8 @@ export interface Finding {
 export interface Assessment {
   score: number;
   grade: Grade;
+  /** No rules, servers or past calls were found, which is why the grade is `?`. */
+  noData?: boolean;
   findings: Finding[];
 }
 
